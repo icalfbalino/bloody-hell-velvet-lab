@@ -1,0 +1,89 @@
+namespace vp.tui
+
+priv fn to_tui_color(c: vp.theme.Rgb) -> tui.Color {
+    tui.Color.rgb(c.r, c.g, c.b)
+}
+
+priv fn role_color(role: vp.theme.ColorRole) -> tui.Color {
+    to_tui_color(vp.theme.role_rgb(role))
+}
+
+priv fn syntax_color(tok: vp.theme.SyntaxToken) -> tui.Color {
+    to_tui_color(vp.theme.syntax_rgb(tok))
+}
+
+priv fn blood_tui_theme() -> tui.Theme {
+    tui.Theme {
+        sunken: role_color(.Ground),
+        base: role_color(.Ground),
+        raised: role_color(.Surface),
+        overlay: role_color(.Surface),
+        selected: role_color(.BadgeSurface),
+        text: tui.InkPen { foreground: role_color(.TextBody), attributes: 0 },
+        title: tui.InkPen { foreground: role_color(.TextHeading), attributes: 0 },
+        quiet: tui.InkPen { foreground: role_color(.TextMuted), attributes: 0 },
+        faint: tui.InkPen { foreground: role_color(.TextDim), attributes: 0 },
+        accent: tui.InkPen { foreground: role_color(.Crimson), attributes: 0 },
+        link: tui.InkPen { foreground: role_color(.CrimsonHover), attributes: 0 },
+        ok: tui.InkPen { foreground: role_color(.DiffAddText), attributes: 0 },
+        warn: tui.InkPen { foreground: role_color(.AlertCrimson), attributes: 0 },
+        danger: tui.InkPen { foreground: role_color(.AlertCrimson), attributes: 0 },
+        border: role_color(.Border),
+        border_focus: role_color(.HoverBorder),
+        depth: .Truecolor,
+        mode: .Dark,
+    }
+}
+
+priv fn stamp_style() -> tui.Style {
+    tui.Style {
+        foreground: role_color(.Ground),
+        background: role_color(.Crimson),
+        bold: true,
+    }
+}
+
+priv fn badge_style() -> tui.Style {
+    tui.Style {
+        foreground: role_color(.TextSecondary),
+        background: role_color(.BadgeSurface),
+    }
+}
+
+priv fn heading_text_opts() -> tui.TextOptions {
+    tui.TextOptions {
+        foreground: role_color(.TextHeading),
+        bold: true,
+    }
+}
+
+priv fn body_text_opts() -> tui.TextOptions {
+    tui.TextOptions {
+        foreground: role_color(.TextBody),
+    }
+}
+
+priv fn muted_text_opts() -> tui.TextOptions {
+    tui.TextOptions {
+        foreground: role_color(.TextMuted),
+    }
+}
+
+priv fn dim_text_opts() -> tui.TextOptions {
+    tui.TextOptions {
+        foreground: role_color(.TextDim),
+    }
+}
+
+priv fn warn_text_opts() -> tui.TextOptions {
+    tui.TextOptions {
+        foreground: role_color(.AlertCrimson),
+    }
+}
+
+priv fn crimson_text_opts() -> tui.TextOptions {
+    tui.TextOptions {
+        foreground: role_color(.Crimson),
+        bold: true,
+    }
+}

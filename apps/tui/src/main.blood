@@ -1,12 +1,46 @@
 namespace vp.tui
 
-pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host } {
-        let mode = vp.theme.detect_mode(false)
-        let stamp = vp.theme.stamp("TUI", mode)
-        let title = vp.theme.heading(vp.core.app_banner(), mode)
-        let msg = "${stamp}  ${title}\nTUI shell ready (Phase 2 will integrate pkg/tui and md).\n"
-        std.sys.Stdio.write_out(msg)?
-        0
+priv fn parse_cache_dir(args: Vec<str>) -> Option<str> {
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--cache-dir" && i + 1 < args.len() {
+            return .Some(args[i + 1].clone())
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.os.Libc,
+        std.os.ExitCleanup,
+        terminal.HostSys,
+        terminal.TermWakeCtlSys,
+        vp.core.Git.Live,
+        vp.core.BloodCli.Live,
+        vp.core.Sandbox.Live,
+    } {
+        let cache_dir = parse_cache_dir(std.os.args()) ?? vp.core.cache_root()
+        let config = tui.RunConfig { title: "Velvet Pulse — Blood Docs" }
+        let rt = tui.Runtime.new<Msg>(120, 36, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+        let wake = terminal.WakeChannel.open()
+        defer terminal.WakeChannel.close(move wake)
+        let inbox = std.sync.Channel.new<Msg>(16)
+        defer std.sync.Channel.release(inbox)
+
+        let state = init_app_state(cache_dir, 120, 36)
+        let status = tui.run(
+            mut rt,
+            mut state,
+            config,
+            wake,
+            inbox,
+            { mut s, mut v => draw_app(mut s, mut v) },
+            { mut s, move msg => apply_msg(mut s, move msg) },
+            { mut s, ev, _ => handle_event(mut s, ev) },
+        )
+        if status == 0 { 0 } else { 1 }
     }
 }

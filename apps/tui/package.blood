@@ -2,8 +2,10 @@ Package {
     name: "vp.tui"
     version: "0.1.0"
     entry: "vp.tui.main"
+    ffi: Ffi {}
     deps: [
         Dep { name: "vp.core" }
         Dep { name: "vp.theme" }
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
     ]
 }

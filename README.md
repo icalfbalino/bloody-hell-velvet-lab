@@ -11,7 +11,7 @@ Combines upstream docs from `anomalyco/blood` (synced via Git sparse-checkout) w
 | `pkg/core` | `vp.core` | Shared domain types, typed-effect services (`Git`, `BloodCli`, `Sandbox`), sync engine, `pkg/fuzzy` search, `pkg/md` rendering, atomic JSON state, and sandbox runner |
 | `pkg/theme` | `vp.theme` | Pure-`std` `blood-lang.org` palette, `.tk-*` syntax tokens, layout metrics, and ANSI/256/NoColor helpers (`caps: []`) |
 | `apps/cli` | `vp.cli` | Full Phase 1 CLI (`sync`, `list`, `read`, `search`, `diff`, `run`, `bookmark`, `progress`, `note`, `theme`) |
-| `apps/tui` | `vp.tui` | Interactive terminal UI reader (planned Phase 2, via `pkg/tui`) |
+| `apps/tui` | `vp.tui` | Interactive Editorial 2-Pane terminal UI reader (`pkg/tui` over zero-C `pkg/terminal`) |
 | `apps/gui` | `vp.gui` | Native Windows GUI reader (planned Phase 4, via `pkg/ui` + `ui.app`) |
 
 The workspace is pinned to `toolchain: "0.0.25"` in `workspace.blood`.
@@ -44,6 +44,10 @@ blood lint
 blood test --skip-tag e2e
 blood test --tag e2e
 
+# Interactive TUI (Editorial 2-Pane Reader)
+blood run vp.tui.main
+
+# CLI Commands
 blood run vp.cli.main
 blood run vp.cli.main -- sync
 blood run vp.cli.main -- list --source guide
@@ -56,6 +60,10 @@ blood run vp.cli.main -- note guide/effects set "Key takeaway"
 blood run vp.cli.main -- diff
 blood run vp.cli.main -- theme
 ```
+
+### TUI Keybindings
+
+`j`/`k` (or arrows) move/scroll · `Enter` open · `/` or `Ctrl+K` fuzzy search · `1..5` source tabs · `b` toggle rail · `m` bookmark · `d` mark done · `n` notes drawer (`Ctrl+S` save) · `r` run snippet · `]` next snippet · `S` sync · `W` What's New diff · `Tab` cycle focus · `?` help · `Esc` close overlay · `q` quit.
 
 Global CLI flags: `--no-color`, `--ansi256`, `--truecolor`, `--cache-dir <path>`.
 

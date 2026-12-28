@@ -1,0 +1,464 @@
+namespace vp.tui
+
+priv fn startup_label(st: vp.core.StartupStatus) -> (str, bool) {
+    match st {
+        vp.core.StartupStatus.Ready { installed_tag, .. } => ("READY ${installed_tag}", false),
+        vp.core.StartupStatus.EmptyCache { installed_tag } => ("SYNC REQUIRED (${installed_tag})", true),
+        vp.core.StartupStatus.VersionDrift { have_ref, want_tag, .. } => ("DRIFT ${have_ref} -> ${want_tag}", true),
+        vp.core.StartupStatus.ToolchainMissing { .. } => ("BLOOD CLI MISSING", true),
+    }
+}
+
+priv fn draw_tab_item(mut v: tui.View<Msg>, key: str, label: str, tab: SourceTab, active: bool) {
+    v.box_keyed(key, tui.Box { padding: tui.Insets { right: 1 } }) { mut v =>
+        if active {
+            v.row(tui.Box {}) { mut v =>
+                v.text("▸", crimson_text_opts())
+                v.text(label, tui.TextOptions { foreground: role_color(.TextPrimary), bold: true })
+            }
+        } else {
+            v.text(label, dim_text_opts())
+        }
+        v.on_click(.SelectTab { tab })
+    }
+}
+
+priv fn progress_glyphs(done: u64, total: u64, width: u64) -> (str, str, str) {
+    let clamped = if done > total { total } else { done }
+    let filled = if total == 0 || width == 0 { 0 } else { (clamped * width) / total }
+    let empty = width - filled
+    let fb = std.bytes.Bytes.new()
+    for _ in 0..filled {
+        fb.push_str("▓")
+    }
+    let eb = std.bytes.Bytes.new()
+    for _ in 0..empty {
+        eb.push_str("░")
+    }
+    (fb.to_str() ?? "", eb.to_str() ?? "", " ${clamped}/${total}")
+}
+
+priv fn draw_rail(s: AppState, mut v: tui.View<Msg>) {
+    v.col_keyed("left-rail", tui.Box {
+        width: .Fixed { cells: 28 },
+        height: .Fill,
+        background: role_color(.Ground),
+        padding: tui.Insets { left: 1, right: 1 },
+    }) { mut v =>
+        v.row(tui.Box { width: .Fill }) { mut v =>
+            draw_tab_item(mut v, "tab-all", "ALL", .All, s.active_tab is .All)
+            draw_tab_item(mut v, "tab-guide", "G", .Guide, s.active_tab is .Guide)
+            draw_tab_item(mut v, "tab-repo", "R", .Repo, s.active_tab is .Repo)
+            draw_tab_item(mut v, "tab-map", "M", .Map, s.active_tab is .Map)
+            draw_tab_item(mut v, "tab-bm", "*", .Bookmarks, s.active_tab is .Bookmarks)
+        }
+        v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+
+        v.scroll("rail-list", tui.Scroll {
+            width: .Fill,
+            height: .Fill,
+            offset_y: s.rail_scroll,
+            scrollbar: true,
+        }) { mut v =>
+            if s.filtered_indices.len() == 0 {
+                v.text("No matching docs.", dim_text_opts())
+            } else {
+                for r in 0..s.filtered_indices.len() {
+                    let cat_idx = s.filtered_indices[r]
+                    let entry = s.catalog[cat_idx]
+                    let selected = r == s.selected_row
+                    let done = vp.core.is_completed(s.state, entry.id)
+                    let bm = vp.core.is_bookmarked(s.state, entry.id)
+                    let marker = if selected { "▸" } else { " " }
+                    let check = if done { "[x]" } else { "[ ]" }
+                    let star = if bm { "*" } else { " " }
+                    let row_bg = if selected { role_color(.BadgeSurface) } else { role_color(.Ground) }
+                    let row_fg = if selected { role_color(.TextPrimary) } else { role_color(.TextBody) }
+                    v.box_keyed("doc-${r}", tui.Box { width: .Fill, background: row_bg }) { mut v =>
+                        v.row(tui.Box { width: .Fill }) { mut v =>
+                            v.text(marker, if selected { crimson_text_opts() } else { dim_text_opts() })
+                            v.text("${check}${star}", muted_text_opts())
+                            v.text_untrusted(entry.title, tui.TextOptions { foreground: row_fg, bold: selected })
+                        }
+                        v.on_click(.SelectDoc { row: r })
+                    }
+                }
+            }
+        }
+
+        v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+        let counts = vp.core.progress_counts(s.state, s.catalog)
+        let bar = progress_glyphs(counts.0, counts.1, 16)
+        v.text("PROGRESS", tui.TextOptions { foreground: role_color(.TextHeading), bold: true })
+        v.row(tui.Box { width: .Fill }) { mut v =>
+            v.text(bar.0, crimson_text_opts())
+            v.text(bar.1, tui.TextOptions { foreground: role_color(.TabTrack) })
+            v.text(bar.2, muted_text_opts())
+        }
+    }
+}
+
+priv fn draw_reader_body(s: AppState, mut v: tui.View<Msg>) {
+    v.scroll("reader-body", tui.Scroll {
+        width: .Fill,
+        height: .Fill,
+        offset_y: s.reader_scroll,
+        scrollbar: true,
+    }) { mut v =>
+        let in_code = false
+        for i in 0..s.reader_lines.len() {
+            let line = s.reader_lines[i]
+            let trimmed = line.trim()
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                in_code = !in_code
+                v.text_untrusted(line, dim_text_opts())
+            } else if in_code {
+                v.row(tui.Box { width: .Fill }) { mut v =>
+                    v.text("│ ", crimson_text_opts())
+                    let fg = if trimmed.starts_with("//") {
+                        syntax_color(.Comment)
+                    } else if trimmed.starts_with("pub ") || trimmed.starts_with("fn ") || trimmed.starts_with("let ") || trimmed.starts_with("test ") || trimmed.starts_with("provide ") {
+                        syntax_color(.Keyword)
+                    } else {
+                        syntax_color(.Identifier)
+                    }
+                    let italic = trimmed.starts_with("//")
+                    v.text_untrusted(line, tui.TextOptions { foreground: fg, italic })
+                }
+            } else if trimmed.starts_with("#") {
+                v.text_untrusted(line, heading_text_opts())
+            } else {
+                v.text_untrusted(line, body_text_opts())
+            }
+        }
+    }
+}
+
+priv fn draw_drawer(mut s: AppState, mut v: tui.View<Msg>) {
+    v.col_keyed("bottom-drawer", tui.Box {
+        width: .Fill,
+        height: .Fixed { cells: 10 },
+        background: role_color(.Surface),
+        padding: tui.Insets { left: 1, right: 1 },
+        border: .TopThin,
+        border_color: role_color(.Border),
+    }) { mut v =>
+        v.row(tui.Box { width: .Fill, justify: .SpaceBetween }) { mut v =>
+            v.row(tui.Box { gap: 2 }) { mut v =>
+                v.box_keyed("drawer-runner", tui.Box {}) { mut v =>
+                    if s.drawer_tab is .Runner {
+                        v.text("▸ RUNNER OUTPUT", crimson_text_opts())
+                    } else {
+                        v.text("RUNNER OUTPUT", dim_text_opts())
+                    }
+                    v.on_click(.SwitchDrawerTab { tab: .Runner })
+                }
+                v.box_keyed("drawer-notes", tui.Box {}) { mut v =>
+                    if s.drawer_tab is .Notes {
+                        v.text("▸ NOTES", crimson_text_opts())
+                    } else {
+                        v.text("NOTES", dim_text_opts())
+                    }
+                    v.on_click(.SwitchDrawerTab { tab: .Notes })
+                }
+            }
+            v.text("Esc close", dim_text_opts())
+        }
+        v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+
+        if s.drawer_tab is .Runner {
+            v.scroll("runner-scroll", tui.Scroll { width: .Fill, height: .Fill, scrollbar: true }) { mut v =>
+                match s.last_run {
+                    .None => v.text("Press `r` to run the focused Blood snippet in a TempDir sandbox.", muted_text_opts()),
+                    .Some(res) => {
+                        let mode_lbl = vp.core.run_mode_label(res.mode)
+                        v.row(tui.Box { gap: 1 }) { mut v =>
+                            v.badge(" ${mode_lbl} ", stamp_style())
+                            v.text("exit=${res.exit_code}  ${res.duration_ms}ms", muted_text_opts())
+                            if res.timed_out {
+                                v.text("TIMEOUT", warn_text_opts())
+                            }
+                        }
+                        if !res.stdout.is_empty() {
+                            for ol in res.stdout.lines() {
+                                v.text_untrusted(ol, body_text_opts())
+                            }
+                        }
+                        if !res.stderr.is_empty() {
+                            for el in res.stderr.lines() {
+                                v.text_untrusted(el, warn_text_opts())
+                            }
+                        }
+                        if !s.last_run_preview.is_empty() {
+                            v.text("WRAPPED PREVIEW", heading_text_opts())
+                            for pl in s.last_run_preview.lines() {
+                                v.text_untrusted(pl, dim_text_opts())
+                            }
+                        }
+                    },
+                }
+            }
+        } else {
+            v.col(tui.Box { width: .Fill, height: .Fill, gap: 1 }) { mut v =>
+                tui.text_input(
+                    mut v,
+                    "note-input",
+                    mut s.note_input,
+                    "Type personal note... (Ctrl+S save)",
+                    tui.TextInputOptions {
+                        foreground: role_color(.TextPrimary),
+                        background: role_color(.Ground),
+                        border_color: role_color(.HoverBorder),
+                        placeholder_color: role_color(.TextDim),
+                        border: .Single,
+                        width: .Fill,
+                    },
+                )
+                v.row(tui.Box { gap: 2 }) { mut v =>
+                    v.box_keyed("note-save", tui.Box {}) { mut v =>
+                        v.badge(" SAVE (Ctrl+S) ", stamp_style())
+                        v.on_click(.SaveNote)
+                    }
+                    v.box_keyed("note-del", tui.Box {}) { mut v =>
+                        v.badge(" DELETE ", badge_style())
+                        v.on_click(.DeleteNote)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_search_modal(mut s: AppState, mut v: tui.View<Msg>) {
+    v.overlay("search-modal", tui.Overlay {
+        background: role_color(.Surface),
+        border_color: role_color(.HoverBorder),
+        border: .Single,
+        width: .Fixed { cells: 68 },
+        max_height: 18,
+        padding: tui.Insets { top: 1, bottom: 1, left: 1, right: 1 },
+        anchor: .Center,
+        backdrop: true,
+        trap_focus: true,
+    }) { mut v =>
+        v.on_backdrop_click(.CloseOverlay)
+        v.row(tui.Box { width: .Fill, justify: .SpaceBetween }) { mut v =>
+            v.text("SEARCH", heading_text_opts())
+            v.text("Enter open · Esc close", dim_text_opts())
+        }
+        tui.text_input(
+            mut v,
+            "search-input",
+            mut s.search_input,
+            "Search docs, guides, symbols...",
+            tui.TextInputOptions {
+                foreground: role_color(.TextPrimary),
+                background: role_color(.Ground),
+                placeholder_color: role_color(.TextDim),
+                border_color: role_color(.Crimson),
+                border: .Single,
+                width: .Fill,
+            },
+        )
+        v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+        if s.search_hits.len() == 0 {
+            v.text("No matching documents.", muted_text_opts())
+        } else {
+            let max_show = if s.search_hits.len() < 10 { s.search_hits.len() } else { 10 }
+            for i in 0..max_show {
+                let hit = s.search_hits[i]
+                let active = i == s.search_cursor
+                let bg = if active { role_color(.BadgeSurface) } else { role_color(.Surface) }
+                let fg = if active { role_color(.TextPrimary) } else { role_color(.TextBody) }
+                v.box_keyed("hit-${i}", tui.Box { width: .Fill, background: bg }) { mut v =>
+                    v.row(tui.Box { width: .Fill, justify: .SpaceBetween }) { mut v =>
+                        v.row(tui.Box { gap: 1 }) { mut v =>
+                            v.text(if active { "▸" } else { " " }, if active { crimson_text_opts() } else { dim_text_opts() })
+                            v.text_untrusted(hit.doc_id, tui.TextOptions { foreground: fg, bold: active })
+                            v.text_untrusted(hit.title, muted_text_opts())
+                        }
+                        v.badge(" ${hit.score} ", badge_style())
+                    }
+                    v.on_click(.SearchPick { index: i })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_diff_modal(s: AppState, mut v: tui.View<Msg>) {
+    v.overlay("diff-modal", tui.Overlay {
+        background: role_color(.Surface),
+        border_color: role_color(.HoverBorder),
+        border: .Single,
+        width: .Fixed { cells: 68 },
+        max_height: 20,
+        padding: tui.Insets { top: 1, bottom: 1, left: 1, right: 1 },
+        anchor: .Center,
+        backdrop: true,
+        trap_focus: true,
+    }) { mut v =>
+        v.on_backdrop_click(.CloseOverlay)
+        v.row(tui.Box { width: .Fill, justify: .SpaceBetween }) { mut v =>
+            v.row(tui.Box { gap: 1 }) { mut v =>
+                v.badge(" SYNCED ", stamp_style())
+                v.text("WHAT'S NEW", heading_text_opts())
+            }
+            v.text("Esc close", dim_text_opts())
+        }
+        v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+        match s.last_sync {
+            .Some(rep) => {
+                v.text_untrusted("Ref: ${rep.target_ref}  Commit: ${rep.prev_commit} -> ${rep.next_commit}", muted_text_opts())
+                if rep.changed.len() == 0 {
+                    v.text("No changed files since previous sync.", dim_text_opts())
+                } else {
+                    let lim = if rep.changed.len() < 8 { rep.changed.len() } else { 8 }
+                    for i in 0..lim {
+                        let d = rep.changed[i]
+                        let tag = vp.core.diff_status_label(d.status)
+                        let fg = match d.status {
+                            vp.core.DiffStatus.Added => syntax_color(.DiffAdd),
+                            vp.core.DiffStatus.Deleted => syntax_color(.DiffRemove),
+                            _ => role_color(.TextBody),
+                        }
+                        v.text_untrusted("${tag}  ${d.path}", tui.TextOptions { foreground: fg })
+                    }
+                }
+            },
+            .None => {
+                let ref_lbl = if s.state.synced_ref.is_empty() { "(not synced yet)" } else { s.state.synced_ref }
+                v.text_untrusted("Synced ref: ${ref_lbl}  Commit: ${s.state.synced_commit}", muted_text_opts())
+            },
+        }
+        if !s.upgrade_excerpt.is_empty() {
+            v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+            v.text("UPGRADE.md", heading_text_opts())
+            let lines = s.upgrade_excerpt.lines()
+            let lim = if lines.len() < 8 { lines.len() } else { 8 }
+            for i in 0..lim {
+                v.text_untrusted(lines[i], body_text_opts())
+            }
+        }
+    }
+}
+
+priv fn draw_help_modal(mut v: tui.View<Msg>) {
+    v.overlay("help-modal", tui.Overlay {
+        background: role_color(.Surface),
+        border_color: role_color(.HoverBorder),
+        border: .Single,
+        width: .Fixed { cells: 56 },
+        padding: tui.Insets { top: 1, bottom: 1, left: 2, right: 2 },
+        anchor: .Center,
+        backdrop: true,
+        trap_focus: true,
+    }) { mut v =>
+        v.on_backdrop_click(.CloseOverlay)
+        v.text("KEYBINDINGS", heading_text_opts())
+        v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+        v.text("j / k, Up / Down   Move / scroll", body_text_opts())
+        v.text("Enter              Open selected doc", body_text_opts())
+        v.text("/ or Ctrl+K        Fuzzy search modal", body_text_opts())
+        v.text("1..5               Switch source tab", body_text_opts())
+        v.text("b                  Toggle left rail", body_text_opts())
+        v.text("m / d              Bookmark / Mark done", body_text_opts())
+        v.text("n                  Toggle notes drawer", body_text_opts())
+        v.text("r / ]              Run / Next Blood block", body_text_opts())
+        v.text("S / W              Sync mirror / What's New", body_text_opts())
+        v.text("Tab                Cycle focus pane", body_text_opts())
+        v.text("Esc / q            Close overlay / Quit", body_text_opts())
+    }
+}
+
+priv fn draw_app(mut s: AppState, mut v: tui.View<Msg>) {
+    v.with_theme(blood_tui_theme()) { mut v =>
+        v.col_keyed("root", tui.Box {
+            width: .Fill,
+            height: .Fill,
+            background: role_color(.Ground),
+        }) { mut v =>
+            // Top header bar
+            let st_info = startup_label(s.startup)
+            let ch_lbl = vp.core.channel_label(vp.core.state_channel(s.state))
+            v.row(tui.Box {
+                width: .Fill,
+                justify: .SpaceBetween,
+                padding: tui.Insets { left: 1, right: 1 },
+            }) { mut v =>
+                v.row(tui.Box { gap: 1 }) { mut v =>
+                    v.badge(" BLOOD ", stamp_style())
+                    v.text("VELVET PULSE", heading_text_opts())
+                    v.badge(" ${ch_lbl} ", badge_style())
+                    if st_info.1 {
+                        v.text(st_info.0, warn_text_opts())
+                    } else {
+                        v.badge(" ${st_info.0} ", badge_style())
+                    }
+                }
+                v.text("S sync · W diff · ? help", dim_text_opts())
+            }
+            v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+
+            // Editorial 2-pane body
+            v.row(tui.Box { width: .Fill, height: .Fill }) { mut v =>
+                if is_rail_shown(s) {
+                    draw_rail(s, mut v)
+                    v.divider(tui.DividerOptions { axis: .Vertical, foreground: role_color(.Divider) })
+                }
+
+                v.col_keyed("reader-pane", tui.Box {
+                    width: .Fill,
+                    height: .Fill,
+                    background: role_color(.Ground),
+                    padding: tui.Insets { left: 1, right: 1 },
+                }) { mut v =>
+                    if !s.status_notice.is_empty() {
+                        v.text_untrusted(s.status_notice, warn_text_opts())
+                    }
+                    match s.active_doc {
+                        .None => v.text("Select a document to begin reading.", muted_text_opts()),
+                        .Some(doc) => {
+                            v.row(tui.Box { width: .Fill, justify: .SpaceBetween }) { mut v =>
+                                v.row(tui.Box { gap: 1 }) { mut v =>
+                                    let src_tag = vp.core.source_label(doc.entry.source)
+                                    v.badge(" ${src_tag} ", stamp_style())
+                                    v.text_untrusted(doc.entry.title, heading_text_opts())
+                                }
+                                v.row(tui.Box { gap: 1 }) { mut v =>
+                                    if vp.core.is_bookmarked(s.state, doc.entry.id) {
+                                        v.badge(" BOOKMARKED ", badge_style())
+                                    }
+                                    if vp.core.is_completed(s.state, doc.entry.id) {
+                                        v.badge(" DONE ", badge_style())
+                                    }
+                                    if doc.code_blocks.len() > 0 {
+                                        v.text("blk ${s.focused_block}/${doc.code_blocks.len()} · r run", dim_text_opts())
+                                    }
+                                }
+                            }
+                            v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+                            draw_reader_body(s, mut v)
+                        },
+                    }
+                    if s.drawer_open {
+                        draw_drawer(mut s, mut v)
+                    }
+                }
+            }
+
+            // Footer key hints
+            v.divider(tui.DividerOptions { foreground: role_color(.Divider) })
+            v.row(tui.Box { width: .Fill, padding: tui.Insets { left: 1, right: 1 } }) { mut v =>
+                v.text("j/k scroll · / search · b rail · m mark · d done · n notes · r run · S sync · W diff · ? help · q quit", dim_text_opts())
+            }
+        }
+
+        match s.modal {
+            ActiveModal.Search => draw_search_modal(mut s, mut v),
+            ActiveModal.Diff => draw_diff_modal(s, mut v),
+            ActiveModal.Help => draw_help_modal(mut v),
+            ActiveModal.None => (),
+        }
+    }
+}

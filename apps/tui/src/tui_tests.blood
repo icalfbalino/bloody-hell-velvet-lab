@@ -1,0 +1,165 @@
+namespace vp.tui
+
+priv layer Git.TuiFake: vp.core.Git needs { std.sys.Fs } {
+    fn clone_sparse(_repo_url: str, dest: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {
+        std.sys.Fs.make_dir_all(std.path.join(dest, "docs"))?
+        std.sys.write_text(std.path.join(dest, "docs/intro.md"), "# Intro\n")?
+        std.sys.write_text(std.path.join(dest, "UPGRADE.md"), "# Upgrade\n- use plain let\n")?
+    }
+    fn fetch_and_checkout(_dir: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {}
+    fn rev_parse_head(_dir: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "abc123" }
+    fn diff_name_status(_dir: str, _prev: str, _next: str) -> Vec<vp.core.DiffEntry> fails { std.sys.IoError, vp.core.ProcessFailure } { [] }
+}
+
+priv layer BloodCli.TuiFake: vp.core.BloodCli {
+    fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.25" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview", "effects"] }
+    fn guide_topic(topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
+        "# Guide: ${topic}\n\n```blood\nlet x: u64 = 1\n```\n"
+    }
+    fn map_sigs(target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
+        "pub fn ${target}demo() -> u64"
+    }
+}
+
+priv layer BloodCli.TuiHazard: vp.core.BloodCli {
+    fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.25" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview"] }
+    fn guide_topic(_topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
+        let b = std.bytes.Bytes.new()
+        b.push_str("# Safe ")
+        b.push_byte(27)
+        b.push_str("[31mRED")
+        b.push_byte(27)
+        b.push_str("[0m\n\nBody ")
+        b.push_byte(27)
+        b.push_str("]52;c;evil")
+        b.push_byte(7)
+        b.push_str(" end\n")
+        b.to_str() ?? ""
+    }
+    fn map_sigs(_target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "" }
+}
+
+priv layer Sandbox.TuiFake: vp.core.Sandbox {
+    fn execute(req: vp.core.RunRequest) -> vp.core.RunResult fails { std.sys.IoError, vp.core.ProcessFailure } {
+        vp.core.RunResult {
+            mode: req.mode,
+            exit_code: 0,
+            stdout: "tui-sandbox-ok\n",
+            stderr: "",
+            duration_ms: 9,
+            timed_out: false,
+        }
+    }
+}
+
+priv fn send_key(mut s: AppState, code: u32, mods: u8) -> tui.Action needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    handle_event(mut s, terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS })
+}
+
+test "tui renders editorial 2-pane layout at 120x36" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("BLOOD")
+        assert app.contains("VELVET PULSE")
+        assert app.contains("PROGRESS")
+        assert app.contains("Guide: overview")
+    }
+}
+
+test "tui auto-collapses rail below 88 cols and toggles with b" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 72, 24)
+        let app = tui.TestApp.new<Msg>(72, 24)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert !is_rail_shown(s)
+        assert !app.contains("PROGRESS")
+
+        let _ = send_key(mut s, 'b', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert is_rail_shown(s)
+        assert app.contains("PROGRESS")
+    }
+}
+
+test "tui fuzzy search modal filters and opens selected doc" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = send_key(mut s, '/', 0)
+        let _ = send_key(mut s, 'e', 0)
+        let _ = send_key(mut s, 'f', 0)
+        let _ = send_key(mut s, 'f', 0)
+        let _ = send_key(mut s, 'e', 0)
+        let _ = send_key(mut s, 'c', 0)
+        let _ = send_key(mut s, 't', 0)
+        let _ = send_key(mut s, 's', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("SEARCH")
+        assert app.contains("guide/effects")
+
+        let _ = send_key(mut s, terminal.KEY_ENTER, 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert s.modal is .None
+        assert (active_doc_id(s) ?? "") == "guide/effects"
+    }
+}
+
+test "tui toggles bookmark, done, saves note, and runs snippet in drawer" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = send_key(mut s, 'm', 0)
+        let _ = send_key(mut s, 'd', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("BOOKMARKED")
+        assert app.contains("DONE")
+        let persisted = vp.core.load_state(vp.core.state_path("/vp"))?
+        assert vp.core.is_bookmarked(persisted, "guide/overview")
+        assert vp.core.is_completed(persisted, "guide/overview")
+
+        let _ = send_key(mut s, 'n', 0)
+        let _ = send_key(mut s, 'o', 0)
+        let _ = send_key(mut s, 'k', 0)
+        let _ = send_key(mut s, 's', terminal.MOD_CTRL)
+        assert (vp.core.get_note(s.state, "guide/overview") ?? "") == "ok"
+
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        let _ = send_key(mut s, 'r', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("RUNNER OUTPUT")
+        assert app.contains("tui-sandbox-ok")
+    }
+}
+
+test "tui sync opens whats new diff modal and esc closes it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = send_key(mut s, 'S', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert s.modal is .Diff
+        assert app.contains("WHAT'S NEW")
+        assert app.contains("UPGRADE.md")
+
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        assert s.modal is .None
+    }
+}
+
+test "tui sanitizes untrusted upstream escape hazards" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiHazard, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        let rendered = app.text()
+        for r in 0u64..36u64 {
+            assert !terminal.has_term_hazard(app.row(r))
+        }
+        assert rendered.contains("Safe")
+        assert rendered.contains("end")
+    }
+}

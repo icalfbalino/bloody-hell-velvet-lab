@@ -7,4 +7,7 @@ Workspace {
         "apps/tui",
         "apps/gui",
     ]
+    grants: [
+        Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }
+    ]
 }

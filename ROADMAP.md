@@ -35,16 +35,18 @@ Specs: [architecture.md](./docs/design/architecture.md) · [workflows.md](./docs
 - Implemented full `vp.cli` MVP (`sync`, `list`, `read`, `search`, `diff`, `run`, `bookmark`, `progress`, `note`, `theme`).
 - Added Layer 1 fake-layer unit tests (`core_tests.blood`, `cli_tests.blood`), Layer 2 `pkg/verify` exhaustive model + property tests (`verify_tests.blood`), and Layer 4 `@tag("e2e")` tests (`e2e_tests.blood`).
 
-### Phase 2 — `vp.tui` Interactive Reader (Next)
+### Phase 2 — `vp.tui` Interactive Reader (Completed)
 Specs: [ui-theme.md](./docs/design/ui-theme.md) · [testing.md](./docs/design/testing.md)
-- Add `tui` (`blood pkg add tui`) for a zero-C retained-frame terminal UI.
-- Build Editorial 2-Pane reader over `vp.core` and `vp.theme` (auto-collapse rail `< 88 cols`).
-- Add Fuzzy Search modal (`Ctrl+K` / `/`), What's New Diff modal (`W`), on-demand Bottom Drawer (Runner/Notes), and bookmark/done toggles (`m`/`d`).
-- Cover navigation, rendering, and untrusted text sanitization with `tui.TestApp`.
+- Added `tui` (`pkg/tui` over zero-C `pkg/terminal`) with workspace `Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }`.
+- Bridged `vp.theme` (`blood-lang.org` palette & `.tk-*` syntax tokens) into `tui.Theme` and style helpers (`palette.blood`).
+- Implemented full TUI state machine, reducer, and modal-first key router (`state.blood`).
+- Built Editorial 2-Pane reader (`28 cols` Left Rail with tabs + stippled progress bar, wide Reader Canvas, auto-collapse `< 88 cols`), on-demand Bottom Drawer (`RUNNER OUTPUT` / `NOTES`), and `SEARCH` / `WHAT'S NEW` / `HELP` overlays using `v.text_untrusted` throughout (`view.blood`).
+- Wired live runtime entrypoint in `apps/tui/src/main.blood` with `--cache-dir` support.
+- Added 6 headless Layer 3 `tui.TestApp` tests covering layout, narrow collapse, fuzzy search, bookmark/done/note/runner flow, sync diff modal, and escape-hazard sanitization (`tui_tests.blood`).
 
-### Phase 3 — Learning Companion Polish
+### Phase 3 — Learning Companion Polish (Next)
 - Extract and run inline `.blood` snippets directly from documentation pages with transparent auto-wrap preview.
-- Add personal note editor inside the bottom drawer keyed by stable `doc_id`.
+- Add richer multiline personal note editor & navigation keyed by stable `doc_id`.
 - Extend fuzzy search across `std` and `pkg` signatures.
 - Configure WSL2 CodeLLDB debugging (`--dev --symbols`) for `vp.cli` and `vp.tui`.
 
