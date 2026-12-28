@@ -13,6 +13,3 @@
 # Editor / OS
 .DS_Store
 Thumbs.db
-
-# Audit & test snapshots
-/snapshots/

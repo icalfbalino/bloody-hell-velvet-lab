@@ -1,0 +1,6 @@
+Velvet Pulse TUI — Interactive Blood Docs Reader
+Usage: vp-tui [--cache-dir <path>] [--help]
+
+Keys: j/k/PgUp/PgDn/g/G scroll  / or Ctrl+K search  1..6 tabs  b rail
+      m bookmark  d done  n notes  r run  [/] prev/next  p preview  o drawer
+      C channel  S sync  W diff  ? help  Tab focus  Esc close  q / Ctrl+C quit

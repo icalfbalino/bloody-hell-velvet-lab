@@ -1,0 +1,335 @@
+namespace vp.gui
+
+priv layer Git.GuiFake: vp.core.Git needs { std.sys.Fs } {
+    fn clone_sparse(_repo_url: str, dest: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {
+        std.sys.Fs.make_dir_all(std.path.join(dest, "docs"))?
+        std.sys.write_text(std.path.join(dest, "docs/intro.md"), "# Intro\n")?
+        std.sys.write_text(std.path.join(dest, "UPGRADE.md"), "# Upgrade\n- use plain let\n")?
+    }
+    fn fetch_and_checkout(_dir: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {}
+    fn rev_parse_head(_dir: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "aaa111" }
+    fn diff_name_status(_dir: str, _prev: str, _next: str) -> Vec<vp.core.DiffEntry> fails { std.sys.IoError, vp.core.ProcessFailure } { [] }
+}
+
+priv layer Git.GuiManyDiffs: vp.core.Git needs { std.sys.Fs } {
+    fn clone_sparse(_repo_url: str, dest: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {
+        std.sys.Fs.make_dir_all(std.path.join(dest, "docs"))?
+        std.sys.write_text(std.path.join(dest, "UPGRADE.md"), "# Upgrade\n- step 1\n- step 2\n")?
+    }
+    fn fetch_and_checkout(_dir: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {}
+    fn rev_parse_head(_dir: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "bbb222" }
+    fn diff_name_status(_dir: str, _prev: str, _next: str) -> Vec<vp.core.DiffEntry> fails { std.sys.IoError, vp.core.ProcessFailure } {
+        [
+            vp.core.DiffEntry { status: .Added, path: "docs/01.md", doc_id: "repo/docs/01.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/02.md", doc_id: "repo/docs/02.md" },
+            vp.core.DiffEntry { status: .Deleted, path: "docs/03.md", doc_id: "repo/docs/03.md" },
+            vp.core.DiffEntry { status: .Renamed, path: "docs/04.md", doc_id: "repo/docs/04.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/05.md", doc_id: "repo/docs/05.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/06.md", doc_id: "repo/docs/06.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/07.md", doc_id: "repo/docs/07.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/08.md", doc_id: "repo/docs/08.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/09.md", doc_id: "repo/docs/09.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/10.md", doc_id: "repo/docs/10.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/11.md", doc_id: "repo/docs/11.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/12.md", doc_id: "repo/docs/12.md" },
+        ]
+    }
+}
+
+priv layer BloodCli.GuiFake: vp.core.BloodCli {
+    fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.25" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview", "effects"] }
+    fn guide_topic(topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
+        "# Guide: ${topic}\n\n```sh\nblood check\n```\n\n```blood\nlet x: u64 = 1\n```\n\n```blood\ntest \"t2\" { assert true }\n```\n"
+    }
+    fn map_sigs(target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
+        if target == "std.sys.*" {
+            "std/sys/fs.blood:\n  pub fn std.sys.Fs.write_atomic(path: str, bytes: [u8])\n"
+        } else {
+            "std/demo.blood:\n  pub fn ${target}demo() -> u64\n"
+        }
+    }
+}
+
+priv layer BloodCli.GuiDrift: vp.core.BloodCli {
+    fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.26" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview"] }
+    fn guide_topic(_topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "# Overview\n" }
+    fn map_sigs(_target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "" }
+}
+
+priv layer Sandbox.GuiFake: vp.core.Sandbox {
+    fn execute(req: vp.core.RunRequest) -> vp.core.RunResult fails { std.sys.IoError, vp.core.ProcessFailure } {
+        vp.core.RunResult {
+            mode: req.mode,
+            exit_code: 0,
+            stdout: "gui-sandbox-ok\n",
+            stderr: "",
+            duration_ms: 11,
+            timed_out: false,
+        }
+    }
+}
+
+test "parse_gui_args validates help, cache-dir, and bogus args" {
+    assert parse_gui_args([]) is .Launch { cache_dir: "" }
+    assert parse_gui_args(["--help"]) is .ShowHelp
+    assert parse_gui_args(["-h"]) is .ShowHelp
+    assert parse_gui_args(["--cache-dir", "/tmp/vp"]) is .Launch { cache_dir: "/tmp/vp" }
+    assert parse_gui_args(["--cache-dir"]) is .BadArg { .. }
+    assert parse_gui_args(["--bogus"]) is .BadArg { .. }
+}
+
+test "gui renders editorial 2-pane layout at 1280x820 with 260px rail" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.GuiFake, BloodCli.GuiFake, Sandbox.GuiFake } {
+        let s = init_gui_state("/vp")
+        let w = ui.Scene.open<Msg>(1024, 1280.0, 820.0)
+        let sh = ui.FakeShell {}
+        let txt = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        assert sh.presented >= 1
+        assert sh.quads > 0
+        assert sh.runs > 0
+        let .Some(rail_r) = w.rect_of(id_left_rail()) else { std.r#test.fail_msg("missing left-rail"); return }
+        assert rail_r.w >= 259.5 && rail_r.w <= 260.5
+        let .Some(reader_r) = w.rect_of(id_reader_pane()) else { std.r#test.fail_msg("missing reader-pane"); return }
+        assert reader_r.w > 900.0
+    }
+}
+
+test "gui auto-collapses left rail below 860pt and toggles via Msg.ToggleRail" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.GuiFake, BloodCli.GuiFake, Sandbox.GuiFake } {
+        let s = init_gui_state("/vp")
+        let w = ui.Scene.open<Msg>(1024, 720.0, 600.0)
+        let sh = ui.FakeShell {}
+        let txt = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        assert w.rect_of(id_left_rail()) is .None
+
+        let cmds = ui.Cmds.new<Msg>()
+        on_msg(mut s, .ToggleRail { compact: true }, mut cmds)
+        assert s.rail_visible
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        assert w.rect_of(id_left_rail()) is .Some(_)
+    }
+}
+
+test "gui steady-state warm redraw allocates zero heap memory" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.GuiFake, BloodCli.GuiFake, Sandbox.GuiFake } {
+        let s = init_gui_state("/vp")
+        let w = ui.Scene.open<Msg>(1024, 1280.0, 820.0)
+        let sh = ui.FakeShell {}
+        let txt = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        w.invalidate()
+        let before = std.perf.heap_allocs()
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        let after = std.perf.heap_allocs()
+        assert after == before
+    }
+}
+
+test "gui full interactive workflow across tabs, search, notes, runner, sync diff, channel, help, quit" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.GuiFake, BloodCli.GuiFake, Sandbox.GuiFake } {
+        let s = init_gui_state("/vp")
+        let w = ui.Scene.open<Msg>(1024, 1280.0, 820.0)
+        let sh = ui.FakeShell {}
+        let txt = ui.OutlineText {}
+        let cmds = ui.Cmds.new<Msg>()
+
+        on_msg(mut s, .ToggleBookmark, mut cmds)
+        on_msg(mut s, .ToggleCompleted, mut cmds)
+        let persisted = vp.core.load_state(vp.core.state_path("/vp"))?
+        assert vp.core.is_bookmarked(persisted, "guide/overview")
+        assert vp.core.is_completed(persisted, "guide/overview")
+
+        on_msg(mut s, .OpenSearch, mut cmds)
+        on_msg(mut s, .SearchQueryChanged { text: "write_atomic" }, mut cmds)
+        assert s.search_hits.len() > 0
+        assert s.search_hits[0].match_field == "symbol"
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        assert w.rect_of(id_search_modal()) is .Some(_)
+        on_msg(mut s, .SearchAccept, mut cmds)
+        assert s.modal is .None
+        assert (active_doc_id(s) ?? "") == "map/std.sys"
+
+        on_msg(mut s, .SelectTab { tab: .Guide }, mut cmds)
+        assert s.filtered_rows.len() == 2
+        on_msg(mut s, .MoveSelection { delta: 1 }, mut cmds)
+        on_msg(mut s, .OpenSelected, mut cmds)
+        assert (active_doc_id(s) ?? "") == "guide/overview"
+
+        on_msg(mut s, .ToggleNotesDrawer, mut cmds)
+        on_msg(mut s, .NoteTextChanged { text: "gui note" }, mut cmds)
+        assert s.note_dirty
+        on_msg(mut s, .SaveNote, mut cmds)
+        assert !s.note_dirty
+        assert (vp.core.get_note(s.state, "guide/overview") ?? "") == "gui note"
+        on_msg(mut s, .SelectTab { tab: .Notes }, mut cmds)
+        assert s.filtered_rows.len() == 1
+        on_msg(mut s, .DeleteNote, mut cmds)
+        assert s.filtered_rows.len() == 0
+
+        on_msg(mut s, .RunFocusedSnippet, mut cmds)
+        assert s.has_last_run
+        assert s.runner_stdout_lines.len() > 0
+        assert s.runner_stdout_lines[0] == "gui-sandbox-ok"
+        on_msg(mut s, .ToggleRunnerPreview, mut cmds)
+        assert s.runner_view is .Preview
+        on_msg(mut s, .NextSnippet, mut cmds)
+        assert s.focused_block == 1
+        assert s.runner_preview_lines.len() > 0
+        let found_t2 = false
+        for pl in s.runner_preview_lines {
+            if pl.contains("t2") {
+                found_t2 = true
+            }
+        }
+        assert found_t2
+        on_msg(mut s, .ToggleRunnerDrawer, mut cmds)
+        assert !s.drawer_open
+
+        on_msg(mut s, .TriggerSync, mut cmds)
+        on_msg(mut s, .CloseOverlay, mut cmds)
+        provide { Git.GuiManyDiffs } {
+            on_msg(mut s, .TriggerSync, mut cmds)
+            assert s.modal is .Diff
+            assert s.diff_lines.len() == 12
+            assert s.upgrade_lines.len() > 0
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+            assert w.rect_of(id_diff_modal()) is .Some(_)
+        }
+        provide { BloodCli.GuiDrift } {
+            s.startup = vp.core.check_startup("/vp", s.state)
+            assert s.startup is .VersionDrift { .. }
+            on_msg(mut s, .ToggleChannel, mut cmds)
+            assert s.state.channel == "latest-head"
+            assert s.startup is .Ready { .. }
+        }
+
+        on_msg(mut s, .OpenHelp, mut cmds)
+        assert s.modal is .Help
+        on_msg(mut s, .CloseOverlay, mut cmds)
+        assert s.modal is .None
+        let before_cmds = cmds.len()
+        on_msg(mut s, .Quit, mut cmds)
+        assert cmds.len() == before_cmds + 1
+    }
+}
+
+test "gui supports ui.Window.headless(.Dark)" {
+    let hw = ui.Window.headless(.Dark)
+    assert hw.has_pending_submit() == false
+}
+
+@tag("e2e")
+test "e2e gui renders real local blood guides and symbols headlessly" {
+    provide { std.sys.Host, vp.core.Git.Live, vp.core.BloodCli.Live, vp.core.Sandbox.Live } {
+        let dir = std.r#test.TempDir.with_prefix("vp-gui-e2e-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let s = init_gui_state(dir.path())
+        let w = ui.Scene.open<Msg>(1024, 1280.0, 820.0)
+        let sh = ui.FakeShell {}
+        let txt = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+        assert sh.quads > 0
+        assert sh.runs > 0
+        let cmds = ui.Cmds.new<Msg>()
+        on_msg(mut s, .OpenSearch, mut cmds)
+        on_msg(mut s, .SearchQueryChanged { text: "write_text" }, mut cmds)
+        assert s.search_hits.len() > 0
+        on_msg(mut s, .SearchAccept, mut cmds)
+        assert (active_doc_id(s) ?? "") == "map/std.sys"
+    }
+}
+
+test "gui dispatches real ui.Input.Key shortcuts and isolates modal backdrop clicks" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.GuiFake, BloodCli.GuiFake, Sandbox.GuiFake } {
+        let s = init_gui_state("/vp")
+        let w = ui.Scene.open<Msg>(1024, 1280.0, 820.0)
+        let sh = ui.FakeShell {}
+        let txt = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+
+        w.input_with(
+            mut s,
+            .Key { key: key_ch('/'), mods: ui.Mods {} },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        assert s.modal is .Search
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+
+        w.input_with(
+            mut s,
+            .Key { key: .Escape, mods: ui.Mods {} },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        assert s.modal is .None
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+
+        w.input_with(
+            mut s,
+            .Key { key: key_ch('C'), mods: ui.Mods { shift: true } },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        assert s.state.channel == "latest-head"
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+
+        w.input_with(
+            mut s,
+            .Key { key: key_ch('W'), mods: ui.Mods { shift: true } },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        assert s.modal is .Diff
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+
+        w.input_with(
+            mut s,
+            .Key { key: key_ch('?'), mods: ui.Mods { shift: true } },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        assert s.modal is .Help
+        let _ = w.step_with(s, mut sh, txt) { st, mut v => draw_app(st, mut v) }
+
+        let .Some(hr) = w.rect_of(id_help_modal()) else { std.r#test.fail_msg("missing help-modal"); return }
+        let cx = hr.x + hr.w * 0.5
+        let cy = hr.y + hr.h * 0.5
+        w.input_with(
+            mut s,
+            .Down { x: cx, y: cy },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        w.input_with(
+            mut s,
+            .Up { x: cx, y: cy },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        assert s.modal is .Help
+
+        w.input_with(
+            mut s,
+            .Down { x: 5.0, y: 5.0 },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        w.input_with(
+            mut s,
+            .Up { x: 5.0, y: 5.0 },
+            { st, mut v => draw_app(st, mut v) },
+            { mut st, move msg, move cmds => on_msg(mut st, move msg, mut cmds); cmds },
+        )
+        assert s.modal is .None
+    }
+}

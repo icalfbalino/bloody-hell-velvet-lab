@@ -1,0 +1,20 @@
+[VELVET PULSE]  [release-tag]  SYNC REQUIRED (v0.0.25)
+Velvet Pulse — Blood Docs & Learning Companion (v0.1.0)
+────────────────────────────────────────────────────────────
+Progress: ░░░░░░░░░░░░░░░░░░░░░░░░ 0/28
+────────────────────────────────────────────────────────────
+Commands:
+  sync [--latest|--release]              Sync anomalyco/blood mirror
+  list [--source guide|repo|map] [--bookmarked] [--unread] [--noted]
+                                         List indexed docs
+  read <doc_id> [--raw]                  Render doc and runnable blocks
+  search <query> [--limit N] [--reindex] Fuzzy search docs & std/pkg symbols
+  diff                                   Show sync state & UPGRADE.md
+  run <doc_id|path> [--block N] [--preview] [--timeout-ms N]
+                                         Run/preview snippet in TempDir
+  bookmark <doc_id>                      Toggle bookmark
+  progress [done <doc_id>]               Show or toggle progress
+  note list | note <doc_id> [set|delete] List, read, or edit personal notes
+  theme                                  Preview blood-lang.org theme
+
+Flags: --no-color  --ansi256  --truecolor  --cache-dir <path>

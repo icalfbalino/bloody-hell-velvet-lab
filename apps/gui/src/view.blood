@@ -1,0 +1,594 @@
+namespace vp.gui
+
+priv fn key_ch(c: u8) -> ui.KeyIn {
+    ui.KeyIn.Char { ch: c.to_u32() }
+}
+
+priv fn draw_tab_item(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    tab: SourceTab,
+    active: bool,
+    st_active_txt: ui.StyleId,
+    st_dim_txt: ui.StyleId,
+    st_active_rule: ui.StyleId,
+    st_track: ui.StyleId,
+) {
+    let rule_h = vp.theme.metrics().active_tab_px.to_f32()
+    v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        v.text_box("lbl", label, .Hug, .Hug, if active { st_active_txt } else { st_dim_txt })
+        v.rect("rule", ui.Box {
+            w: .Fixed { pt: 26.0 },
+            h: .Fixed { pt: if active { rule_h } else { 1.0 } },
+            style: if active { st_active_rule } else { st_track },
+        })
+        v.on_click(.SelectTab { tab })
+    }
+}
+
+priv fn draw_rail(s: GuiState, mut v: ui.View<Msg>, st_rail: ui.StyleId, st_divider: ui.StyleId) {
+    let st_active_txt = v.style(text_primary_meta())
+    let st_dim_txt = v.style(text_dim())
+    let st_active_rule = v.style(style_tab_active_rule())
+    let st_track = v.style(style_tab_track())
+    let st_row_sel = v.style(style_rail_row(true))
+    let st_row_idle = v.style(style_rail_row(false))
+    let st_flag = v.style(text_muted())
+    let st_title_sel = v.style(text_primary_meta())
+    let st_title_idle = v.style(text_body())
+    let st_heading = v.style(text_subheading())
+    let st_prog_track = v.style(style_progress_track())
+    let st_prog_fill = v.style(style_progress_fill())
+    let rail_w = vp.theme.metrics().rail_width_px.to_f32()
+
+    v.col("left-rail", ui.Box { w: .Fixed { pt: rail_w }, h: .Fill, gap: 8.0, style: st_rail }) { mut v =>
+        v.row("rail-tabs", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .End }) { mut v =>
+            draw_tab_item(mut v, "tab-all", "ALL", .All, s.active_tab is .All, st_active_txt, st_dim_txt, st_active_rule, st_track)
+            draw_tab_item(mut v, "tab-g", "G", .Guide, s.active_tab is .Guide, st_active_txt, st_dim_txt, st_active_rule, st_track)
+            draw_tab_item(mut v, "tab-r", "R", .Repo, s.active_tab is .Repo, st_active_txt, st_dim_txt, st_active_rule, st_track)
+            draw_tab_item(mut v, "tab-m", "M", .Map, s.active_tab is .Map, st_active_txt, st_dim_txt, st_active_rule, st_track)
+            draw_tab_item(mut v, "tab-bm", "*", .Bookmarks, s.active_tab is .Bookmarks, st_active_txt, st_dim_txt, st_active_rule, st_track)
+            draw_tab_item(mut v, "tab-n", "N", .Notes, s.active_tab is .Notes, st_active_txt, st_dim_txt, st_active_rule, st_track)
+        }
+        v.rect("rail-top-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+
+        v.scroll("rail-scroll", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+            if s.filtered_rows.len() == 0 {
+                v.text_box("rail-empty", "No matching docs.", .Fill, .Hug, st_dim_txt)
+            } else {
+                for r in 0..s.filtered_rows.len() {
+                    let row = s.filtered_rows[r]
+                    let selected = r == s.selected_row
+                    v.row_at("doc", r, ui.Box {
+                        w: .Fill,
+                        h: .Hug,
+                        gap: 6.0,
+                        align: .Center,
+                        style: if selected { st_row_sel } else { st_row_idle },
+                    }) { mut v =>
+                        v.text_box("flg", row.marker_flags, .Hug, .Hug, st_flag)
+                        v.text_box("ttl", row.title, .Fill, .Hug, if selected { st_title_sel } else { st_title_idle })
+                        v.on_click(.SelectDoc { row: r })
+                    }
+                }
+            }
+        }
+
+        v.rect("rail-bot-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+        v.text_box("prog-hdr", "PROGRESS", .Fill, .Hug, st_heading)
+        let fill_w = 236.0 * s.progress_ratio
+        v.stack("prog-track", ui.Box { w: .Fixed { pt: 236.0 }, h: .Fixed { pt: 6.0 }, style: st_prog_track }) { mut v =>
+            if fill_w > 0.5 {
+                v.rect("prog-fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fixed { pt: 6.0 }, style: st_prog_fill })
+            }
+        }
+        v.text_box("prog-lbl", s.progress_label, .Fill, .Hug, st_flag)
+    }
+}
+
+priv fn draw_drawer(s: GuiState, mut v: ui.View<Msg>, st_divider: ui.StyleId) {
+    let st_drawer = v.style(style_drawer())
+    let st_crimson = v.style(text_crimson())
+    let st_dim = v.style(text_dim())
+    let st_muted = v.style(text_muted())
+    let st_body = v.style(text_body())
+    let st_warn = v.style(text_warn())
+    let st_heading = v.style(text_subheading())
+    let st_stamp = v.style(style_stamp())
+    let st_badge = v.style(style_badge_muted())
+    let st_btn = v.style(style_action_btn())
+    let st_primary = v.style(style_primary_btn())
+    let st_field = v.style(style_field())
+
+    v.rect("drawer-top-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+    v.col("bottom-drawer", ui.Box { w: .Fill, h: .Fixed { pt: 220.0 }, gap: 8.0, style: st_drawer }) { mut v =>
+        v.row("drawer-hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.row("drawer-tabs", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                v.col("dtab-runner", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                    let lbl = if s.drawer_tab is .Runner { "▸ RUNNER OUTPUT" } else { "RUNNER OUTPUT" }
+                    v.text_box("lbl", lbl, .Hug, .Hug, if s.drawer_tab is .Runner { st_crimson } else { st_dim })
+                    v.on_click(.SwitchDrawerTab { tab: .Runner })
+                }
+                v.col("dtab-notes", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                    let lbl = if s.drawer_tab is .Notes { "▸ NOTES" } else { "NOTES" }
+                    v.text_box("lbl", lbl, .Hug, .Hug, if s.drawer_tab is .Notes { st_crimson } else { st_dim })
+                    v.on_click(.SwitchDrawerTab { tab: .Notes })
+                }
+            }
+            v.row("drawer-actions", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                if s.drawer_tab is .Runner {
+                    let p_lbl = if s.runner_view is .Preview { "OUTPUT (p)" } else { "PREVIEW (p)" }
+                    v.button_box("drawer-pvw", p_lbl, .Hug, .Hug, st_btn, .ToggleRunnerPreview)
+                }
+                v.button_box("drawer-close", "Close (Esc)", .Hug, .Hug, st_btn, .CloseOverlay)
+            }
+        }
+        v.rect("drawer-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+
+        if s.drawer_tab is .Runner {
+            v.scroll("runner-scroll", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { mut v =>
+                if s.runner_view is .Preview {
+                    if s.runner_preview_lines.len() == 0 {
+                        v.text_box("no-pvw", "No runnable Blood snippet in this document.", .Fill, .Hug, st_muted)
+                    } else {
+                        v.text_box("pvw-hdr", "WRAPPED PREVIEW", .Fill, .Hug, st_heading)
+                        for i in 0..s.runner_preview_lines.len() {
+                            v.row_at("pr", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                v.text_box("t", s.runner_preview_lines[i], .Fill, .Hug, st_dim)
+                            }
+                        }
+                    }
+                } else if !s.has_last_run {
+                    v.text_box("no-run", "Press r (or click Run) to execute the focused Blood snippet.", .Fill, .Hug, st_muted)
+                } else {
+                    v.row("run-meta", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.text_box("mode", s.runner_mode_label, .Hug, .Hug, st_stamp)
+                        v.text_box("meta", s.runner_meta_label, .Hug, .Hug, st_muted)
+                        if s.runner_timed_out {
+                            v.text_box("to", "TIMEOUT", .Hug, .Hug, st_warn)
+                        }
+                    }
+                    for i in 0..s.runner_stdout_lines.len() {
+                        v.row_at("so", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            v.text_box("t", s.runner_stdout_lines[i], .Fill, .Hug, st_body)
+                        }
+                    }
+                    for i in 0..s.runner_stderr_lines.len() {
+                        v.row_at("se", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            v.text_box("t", s.runner_stderr_lines[i], .Fill, .Hug, st_warn)
+                        }
+                    }
+                }
+            }
+        } else {
+            v.col("notes-body", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+                v.field("note-input", "Personal note (Ctrl+S to save)", s.note_text, ui.FieldSpec {
+                    w: .Fill,
+                    h: .Fixed { pt: 40.0 },
+                    style: st_field,
+                }) { move t => Msg.NoteTextChanged { text: t } }
+                v.row("note-actions", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                    v.row("note-btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.button_box("note-save", "SAVE (Ctrl+S)", .Hug, .Hug, st_primary, .SaveNote)
+                        v.button_box("note-del", "DELETE", .Hug, .Hug, st_badge, .DeleteNote)
+                    }
+                    v.row("note-meta", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                        if s.note_dirty {
+                            v.text_box("dirty", "* unsaved", .Hug, .Hug, st_warn)
+                        }
+                        v.text_box("stats", s.note_stats_label, .Hug, .Hug, st_dim)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_reader_pane(s: GuiState, mut v: ui.View<Msg>, st_divider: ui.StyleId) {
+    let st_reader = v.style(style_reader())
+    let st_stamp = v.style(style_stamp())
+    let st_badge = v.style(style_badge_muted())
+    let st_btn = v.style(style_action_btn())
+    let st_heading = v.style(text_heading())
+    let st_sub = v.style(text_subheading())
+    let st_body = v.style(text_body())
+    let st_muted = v.style(text_muted())
+    let st_dim = v.style(text_dim())
+    let st_warn = v.style(text_warn())
+    let st_crimson = v.style(text_crimson())
+    let st_rail = v.style(style_code_rail())
+    let st_kw = v.style(text_code_kw())
+    let st_cmt = v.style(text_code_comment())
+    let st_ident = v.style(text_code_ident())
+    let st_nonblood = v.style(text_code_nonblood())
+
+    v.col("reader-pane", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: st_reader }) { mut v =>
+        if !s.status_notice.is_empty() {
+            v.text_box("status-notice", s.status_notice, .Fill, .Hug, st_warn)
+        }
+        if s.active_doc is .None {
+            v.text_box("no-doc", "Select a document from the left rail to begin reading.", .Fill, .Hug, st_muted)
+        } else {
+            v.row("doc-header", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.row("doc-left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text_box("doc-src", s.doc_source_label, .Hug, .Hug, st_stamp)
+                    v.text_box("doc-title", s.doc_title, .Hug, .Hug, st_heading)
+                }
+                v.row("doc-right", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    let bm_lbl = if s.doc_is_bookmarked { "Bookmarked" } else { "Bookmark" }
+                    v.button_box("btn-bm", bm_lbl, .Hug, .Hug, if s.doc_is_bookmarked { st_stamp } else { st_badge }, .ToggleBookmark)
+                    let done_lbl = if s.doc_is_completed { "Done" } else { "Mark Done" }
+                    v.button_box("btn-done", done_lbl, .Hug, .Hug, if s.doc_is_completed { st_stamp } else { st_badge }, .ToggleCompleted)
+                    v.button_box("btn-notes", "Notes (n)", .Hug, .Hug, st_btn, .ToggleNotesDrawer)
+                    if !s.doc_block_badge.is_empty() {
+                        v.text_box("blk-badge", s.doc_block_badge, .Hug, .Hug, st_dim)
+                        if s.runnable_blocks.len() > 1 {
+                            v.button_box("btn-prev", "[", .Hug, .Hug, st_btn, .PrevSnippet)
+                            v.button_box("btn-next", "]", .Hug, .Hug, st_btn, .NextSnippet)
+                        }
+                        v.button_box("btn-run", "Run (r)", .Hug, .Hug, st_btn, .RunFocusedSnippet)
+                        v.button_box("btn-pvw", "Preview (p)", .Hug, .Hug, st_btn, .ToggleRunnerPreview)
+                    }
+                }
+            }
+            v.rect("doc-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+
+            v.scroll("reader-scroll", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+                for i in 0..s.reader_lines.len() {
+                    let rl = s.reader_lines[i]
+                    if s.runnable_blocks.len() > 0 && s.focused_banner_line > 0 && rl.line_no == s.focused_banner_line {
+                        v.row_at("rb", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            v.text_box("txt", s.focused_banner_label, .Fill, .Hug, st_crimson)
+                        }
+                    }
+                    match rl.kind {
+                        LineKind.Heading => {
+                            v.row_at("rl", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                v.text_box("t", rl.text, .Fill, .Hug, st_sub)
+                            }
+                        },
+                        LineKind.Body => {
+                            v.row_at("rl", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                v.text_box("t", rl.text, .Fill, .Hug, st_body)
+                            }
+                        },
+                        LineKind.Fence => {
+                            v.row_at("rl", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                v.text_box("t", rl.text, .Fill, .Hug, st_dim)
+                            }
+                        },
+                        LineKind.NonBloodCode => {
+                            v.row_at("rl", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                v.text_box("t", rl.text, .Fill, .Hug, st_nonblood)
+                            }
+                        },
+                        LineKind.BloodKeyword => {
+                            v.row_at("rl", i, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                v.rect("bar", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 18.0 }, style: st_rail })
+                                v.text_box("t", rl.text, .Fill, .Hug, st_kw)
+                            }
+                        },
+                        LineKind.BloodComment => {
+                            v.row_at("rl", i, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                v.rect("bar", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 18.0 }, style: st_rail })
+                                v.text_box("t", rl.text, .Fill, .Hug, st_cmt)
+                            }
+                        },
+                        LineKind.BloodIdent => {
+                            v.row_at("rl", i, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                v.rect("bar", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 18.0 }, style: st_rail })
+                                v.text_box("t", rl.text, .Fill, .Hug, st_ident)
+                            }
+                        },
+                    }
+                }
+            }
+        }
+
+        if s.drawer_open {
+            draw_drawer(s, mut v, st_divider)
+        }
+    }
+}
+
+priv fn draw_search_modal(s: GuiState, mut v: ui.View<Msg>, st_card: ui.StyleId, st_divider: ui.StyleId) {
+    let st_sub = v.style(text_subheading())
+    let st_dim = v.style(text_dim())
+    let st_muted = v.style(text_muted())
+    let st_primary = v.style(text_primary_meta())
+    let st_body = v.style(text_body())
+    let st_stamp = v.style(style_stamp())
+    let st_badge = v.style(style_badge_muted())
+    let st_btn = v.style(style_action_btn())
+    let st_field = v.style(style_field())
+    let st_row_sel = v.style(style_search_row(true))
+    let st_row_idle = v.style(style_search_row(false))
+    let vw = v.width()
+    let vh = v.height()
+    let mw = if vw > 720.0 { 680.0 } else if vw > 360.0 { vw - 40.0 } else { 320.0 }
+    let mh = if vh > 520.0 { 460.0 } else if vh > 260.0 { vh - 60.0 } else { 200.0 }
+    let none_mods = ui.Mods {}
+    let ctrl_mods = ui.Mods { ctrl: true }
+
+    v.col("search-modal", ui.Box { w: .Fixed { pt: mw }, h: .Fixed { pt: mh }, gap: 10.0, style: st_card }) { mut v =>
+        v.describe_dialog()
+        v.key(.Escape, none_mods, .CloseOverlay)
+        v.key(key_ch('q'), ctrl_mods, .Quit)
+        v.key(.Up, none_mods, .SearchMove { delta: -1 })
+        v.key(.Down, none_mods, .SearchMove { delta: 1 })
+        v.key(.Enter, none_mods, .SearchAccept)
+        v.row("search-hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.text_box("lbl", "SEARCH", .Hug, .Hug, st_sub)
+            v.row("search-hdr-r", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("hint", "Enter open", .Hug, .Hug, st_dim)
+                v.button_box("search-close", "Close (Esc)", .Hug, .Hug, st_btn, .CloseOverlay)
+            }
+        }
+        v.field("search-input", "Search docs, guides, symbols...", s.search_query, ui.FieldSpec {
+            w: .Fill,
+            h: .Fixed { pt: 36.0 },
+            style: st_field,
+        }) { move t => Msg.SearchQueryChanged { text: t } }
+        v.rect("search-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+        v.scroll("search-scroll", ui.Box { w: .Fill, h: .Fill, gap: 4.0 }) { mut v =>
+            if s.search_hits.len() == 0 {
+                v.text_box("search-empty", "No matching documents.", .Fill, .Hug, st_muted)
+            } else {
+                for i in 0..s.search_hits.len() {
+                    let hit = s.search_hits[i]
+                    let active = i == s.search_cursor
+                    v.col_at("hit", i, ui.Box {
+                        w: .Fill,
+                        h: .Hug,
+                        gap: 2.0,
+                        style: if active { st_row_sel } else { st_row_idle },
+                    }) { mut v =>
+                        v.row("top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.row("left", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                if hit.match_field == "symbol" {
+                                    v.text_box("sym", "SYM", .Hug, .Hug, st_stamp)
+                                    v.text_box("ttl", hit.title, .Hug, .Hug, if active { st_primary } else { st_body })
+                                    v.text_box("id", hit.doc_id, .Hug, .Hug, st_muted)
+                                } else {
+                                    v.text_box("id", hit.doc_id, .Hug, .Hug, if active { st_primary } else { st_body })
+                                    v.text_box("ttl", hit.title, .Hug, .Hug, st_muted)
+                                }
+                            }
+                            v.text_box("sc", hit.score_label, .Hug, .Hug, st_badge)
+                        }
+                        if hit.match_field == "symbol" {
+                            v.text_box("snip", hit.snippet, .Fill, .Hug, st_dim)
+                        }
+                        v.on_click(.SearchPick { index: i })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_diff_modal(s: GuiState, mut v: ui.View<Msg>, st_card: ui.StyleId, st_divider: ui.StyleId) {
+    let st_stamp = v.style(style_stamp())
+    let st_sub = v.style(text_subheading())
+    let st_btn = v.style(style_action_btn())
+    let st_muted = v.style(text_muted())
+    let st_dim = v.style(text_dim())
+    let st_body = v.style(text_body())
+    let st_add = v.style(text_diff_add())
+    let st_del = v.style(text_diff_remove())
+    let vw = v.width()
+    let vh = v.height()
+    let mw = if vw > 720.0 { 680.0 } else if vw > 360.0 { vw - 40.0 } else { 320.0 }
+    let mh = if vh > 520.0 { 460.0 } else if vh > 260.0 { vh - 60.0 } else { 200.0 }
+    let none_mods = ui.Mods {}
+    let ctrl_mods = ui.Mods { ctrl: true }
+    let shift_mods = ui.Mods { shift: true }
+
+    v.col("diff-modal", ui.Box { w: .Fixed { pt: mw }, h: .Fixed { pt: mh }, gap: 10.0, style: st_card }) { mut v =>
+        v.describe_dialog()
+        v.key(.Escape, none_mods, .CloseOverlay)
+        v.key(key_ch('q'), none_mods, .CloseOverlay)
+        v.key(key_ch('q'), ctrl_mods, .Quit)
+        v.key(key_ch('W'), shift_mods, .OpenDiff)
+        v.key(key_ch('?'), shift_mods, .OpenHelp)
+        v.key(key_ch('?'), none_mods, .OpenHelp)
+        v.row("diff-hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.row("left", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("badge", "SYNCED", .Hug, .Hug, st_stamp)
+                v.text_box("lbl", "WHAT'S NEW", .Hug, .Hug, st_sub)
+            }
+            v.button_box("diff-close", "Close (Esc)", .Hug, .Hug, st_btn, .CloseOverlay)
+        }
+        v.rect("diff-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+        v.scroll("diff-scroll", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { mut v =>
+            v.text_box("diff-ref", s.diff_header_label, .Fill, .Hug, st_muted)
+            if s.diff_lines.len() == 0 {
+                v.text_box("diff-none", "No changed files since previous sync.", .Fill, .Hug, st_dim)
+            } else {
+                for i in 0..s.diff_lines.len() {
+                    let dl = s.diff_lines[i]
+                    let st = match dl.status {
+                        vp.core.DiffStatus.Added => st_add,
+                        vp.core.DiffStatus.Deleted => st_del,
+                        _ => st_body,
+                    }
+                    v.row_at("df", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        v.text_box("t", dl.text, .Fill, .Hug, st)
+                    }
+                }
+            }
+            if s.upgrade_lines.len() > 0 {
+                v.rect("up-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+                v.text_box("up-hdr", "UPGRADE.md", .Fill, .Hug, st_sub)
+                for i in 0..s.upgrade_lines.len() {
+                    v.row_at("up", i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        v.text_box("t", s.upgrade_lines[i], .Fill, .Hug, st_body)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_help_modal(mut v: ui.View<Msg>, st_card: ui.StyleId, st_divider: ui.StyleId) {
+    let st_sub = v.style(text_subheading())
+    let st_body = v.style(text_body())
+    let st_btn = v.style(style_action_btn())
+    let vw = v.width()
+    let hw = if vw > 580.0 { 540.0 } else if vw > 360.0 { vw - 40.0 } else { 320.0 }
+    let none_mods = ui.Mods {}
+    let ctrl_mods = ui.Mods { ctrl: true }
+    let shift_mods = ui.Mods { shift: true }
+
+    v.col("help-modal", ui.Box { w: .Fixed { pt: hw }, h: .Hug, gap: 6.0, style: st_card }) { mut v =>
+        v.describe_dialog()
+        v.key(.Escape, none_mods, .CloseOverlay)
+        v.key(key_ch('q'), none_mods, .CloseOverlay)
+        v.key(key_ch('q'), ctrl_mods, .Quit)
+        v.key(key_ch('W'), shift_mods, .OpenDiff)
+        v.key(key_ch('?'), shift_mods, .OpenHelp)
+        v.key(key_ch('?'), none_mods, .OpenHelp)
+        v.row("help-hdr-row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.text_box("help-hdr", "KEYBINDINGS", .Hug, .Hug, st_sub)
+            v.button_box("help-close", "Close (Esc)", .Hug, .Hug, st_btn, .CloseOverlay)
+        }
+        v.rect("help-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+        v.text_box("h1", "j / k, Up / Down      Move selection", .Fill, .Hug, st_body)
+        v.text_box("h2", "Enter                 Open selected doc / search hit", .Fill, .Hug, st_body)
+        v.text_box("h3", "/ or Ctrl+K           Fuzzy search modal", .Fill, .Hug, st_body)
+        v.text_box("h4", "1..6                  Switch source tab (6=Notes)", .Fill, .Hug, st_body)
+        v.text_box("h5", "b                     Toggle left rail", .Fill, .Hug, st_body)
+        v.text_box("h6", "m / d                 Bookmark / Mark done", .Fill, .Hug, st_body)
+        v.text_box("h7", "n                     Notes drawer (Ctrl+S save)", .Fill, .Hug, st_body)
+        v.text_box("h8", "r / [ / ] / p / o     Run / -Blk / +Blk / Pvw / Drw", .Fill, .Hug, st_body)
+        v.text_box("h9", "Shift+C/S/W, ?        Channel / Sync / Diff / Help", .Fill, .Hug, st_body)
+        v.text_box("h10", "Esc / q / Ctrl+Q      Close overlay / Quit", .Fill, .Hug, st_body)
+    }
+}
+
+priv fn draw_app(s: GuiState, mut v: ui.View<Msg>) {
+    let st_ground = v.style(style_ground())
+    let st_header = v.style(style_header())
+    let st_footer = v.style(style_footer())
+    let st_divider = v.style(style_divider())
+    let st_stamp = v.style(style_stamp())
+    let st_badge = v.style(style_badge_muted())
+    let st_btn = v.style(style_action_btn())
+    let st_wordmark = v.style(text_wordmark())
+    let st_warn = v.style(text_warn())
+    let st_dim = v.style(text_dim())
+    let st_backdrop = v.style(style_modal_backdrop())
+    let st_clear = v.style(style_clear())
+    let st_card = v.style(style_modal_card())
+    let vw = v.width()
+    let compact = vw < 860.0
+    let show_rail = if compact { s.narrow_rail_override } else { s.rail_visible }
+    let none_mods = ui.Mods {}
+    let ctrl_mods = ui.Mods { ctrl: true }
+    let shift_mods = ui.Mods { shift: true }
+
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: st_ground }) { mut v =>
+        v.key(key_ch('k'), ctrl_mods, .OpenSearch)
+        v.key(key_ch('q'), ctrl_mods, .Quit)
+        v.key(.Escape, none_mods, .CloseOverlay)
+        if s.drawer_open && s.drawer_tab is .Notes {
+            v.key(key_ch('s'), ctrl_mods, .SaveNote)
+        }
+        if s.modal is .None && !(s.drawer_open && s.drawer_tab is .Notes) {
+            v.key(key_ch('q'), none_mods, .Quit)
+            v.key(key_ch('/'), none_mods, .OpenSearch)
+            v.key(key_ch('b'), none_mods, .ToggleRail { compact })
+            v.key(key_ch('m'), none_mods, .ToggleBookmark)
+            v.key(key_ch('d'), none_mods, .ToggleCompleted)
+            v.key(key_ch('n'), none_mods, .ToggleNotesDrawer)
+            v.key(key_ch('o'), none_mods, .ToggleRunnerDrawer)
+            v.key(key_ch('r'), none_mods, .RunFocusedSnippet)
+            v.key(key_ch('p'), none_mods, .ToggleRunnerPreview)
+            v.key(key_ch('['), none_mods, .PrevSnippet)
+            v.key(key_ch(']'), none_mods, .NextSnippet)
+            v.key(key_ch('C'), shift_mods, .ToggleChannel)
+            v.key(key_ch('S'), shift_mods, .TriggerSync)
+            v.key(key_ch('W'), shift_mods, .OpenDiff)
+            v.key(key_ch('?'), shift_mods, .OpenHelp)
+            v.key(key_ch('?'), none_mods, .OpenHelp)
+            v.key(key_ch('1'), none_mods, .SelectTab { tab: .All })
+            v.key(key_ch('2'), none_mods, .SelectTab { tab: .Guide })
+            v.key(key_ch('3'), none_mods, .SelectTab { tab: .Repo })
+            v.key(key_ch('4'), none_mods, .SelectTab { tab: .Map })
+            v.key(key_ch('5'), none_mods, .SelectTab { tab: .Bookmarks })
+            v.key(key_ch('6'), none_mods, .SelectTab { tab: .Notes })
+            v.key(key_ch('j'), none_mods, .MoveSelection { delta: 1 })
+            v.key(.Down, none_mods, .MoveSelection { delta: 1 })
+            v.key(key_ch('k'), none_mods, .MoveSelection { delta: -1 })
+            v.key(.Up, none_mods, .MoveSelection { delta: -1 })
+            v.key(.Enter, none_mods, .OpenSelected)
+        }
+
+        v.col("shell", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("header", ui.Box { w: .Fill, h: .Fixed { pt: 46.0 }, justify: .SpaceBetween, align: .Center, style: st_header }) { mut v =>
+                v.row("hdr-left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text_box("hdr-stamp", "BLOOD", .Hug, .Hug, st_stamp)
+                    if !compact {
+                        v.text_box("hdr-wordmark", "VELVET PULSE", .Hug, .Hug, st_wordmark)
+                    }
+                    v.button_box("hdr-channel", s.channel_label, .Hug, .Hug, st_badge, .ToggleChannel)
+                    if s.status_is_warn {
+                        v.text_box("hdr-status", s.status_label, .Hug, .Hug, st_warn)
+                    } else {
+                        v.text_box("hdr-status", s.status_label, .Hug, .Hug, st_badge)
+                    }
+                }
+                v.row("hdr-right", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.button_box("hdr-search", "Search /", .Hug, .Hug, st_btn, .OpenSearch)
+                    v.button_box("hdr-sync", "Sync S", .Hug, .Hug, st_btn, .TriggerSync)
+                    v.button_box("hdr-diff", "Diff W", .Hug, .Hug, st_btn, .OpenDiff)
+                    v.button_box("hdr-help", "? Help", .Hug, .Hug, st_btn, .OpenHelp)
+                    v.button_box("hdr-rail", "Rail b", .Hug, .Hug, st_btn, .ToggleRail { compact })
+                }
+            }
+            v.rect("hdr-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+
+            v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                if show_rail {
+                    let st_rail = v.style(style_rail())
+                    draw_rail(s, mut v, st_rail, st_divider)
+                    v.rect("rail-vdiv", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: st_divider })
+                }
+                draw_reader_pane(s, mut v, st_divider)
+            }
+
+            v.rect("ftr-div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st_divider })
+            v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, style: st_footer }) { mut v =>
+                let ftr = if compact {
+                    "/ search · b rail · m/d · n notes · r/p run · ? help · q quit"
+                } else {
+                    "j/k move · Enter open · / search · 1..6 tabs · b rail · m/d · n notes · r/o/p run · C ch · S sync · W diff · ? help · q/Ctrl+Q quit"
+                }
+                v.text_box("ftr-txt", ftr, .Fill, .Hug, st_dim)
+            }
+        }
+
+        if !(s.modal is .None) {
+            v.stack("modal-layer", ui.Box { w: .Fill, h: .Fill, style: st_backdrop }) { mut v =>
+                v.rect("scrim", ui.Box { w: .Fill, h: .Fill, style: st_clear })
+                v.on_click(.CloseOverlay)
+                v.decorative()
+                v.col("center", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.spacer("top", .Fixed { pt: 0.0 }, .Fill)
+                    v.row("middle", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        v.spacer("left", .Fill, .Fixed { pt: 0.0 })
+                        match s.modal {
+                            ActiveModal.Search => draw_search_modal(s, mut v, st_card, st_divider),
+                            ActiveModal.Diff => draw_diff_modal(s, mut v, st_card, st_divider),
+                            ActiveModal.Help => draw_help_modal(mut v, st_card, st_divider),
+                            ActiveModal.None => (),
+                        }
+                        v.spacer("right", .Fill, .Fixed { pt: 0.0 })
+                    }
+                    v.spacer("bottom", .Fixed { pt: 0.0 }, .Fill)
+                }
+            }
+        }
+    }
+}

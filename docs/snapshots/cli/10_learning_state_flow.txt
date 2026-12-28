@@ -1,0 +1,31 @@
+=== vp bookmark guide/effects --no-color ===
+guide/effects: bookmarked
+(exit=0)
+
+=== vp progress done guide/effects --no-color ===
+guide/effects: completed
+(exit=0)
+
+=== vp note guide/effects set check layers --no-color ===
+Saved note for guide/effects.
+(exit=0)
+
+=== vp list --bookmarked --noted --no-color ===
+[x]*N guide/effects  [guide]  Guide: effects
+────────────────────────────────────────────────────────────
+Shown: 1  Progress: ░░░░░░░░░░░░░░░░░░░░ 1/28
+(exit=0)
+
+=== vp note list --no-color ===
+guide/effects  [1 lines]  check layers
+(exit=0)
+
+=== vp progress --no-color ===
+Progress: ░░░░░░░░░░░░░░░░░░░░░░░░ 1/28
+Completed: 1  Bookmarks: 1  Notes: 1
+(exit=0)
+
+=== vp note guide/effects delete --no-color ===
+Deleted note for guide/effects.
+(exit=0)
+

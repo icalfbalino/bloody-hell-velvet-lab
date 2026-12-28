@@ -1,0 +1,36 @@
+   BLOOD   VELVET PULSE   release-tag     READY v0.0.25                                        S sync · W diff · ? help
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ▸ALL G R M * N             │ sync completed
+ ────────────────────────── │   guide   Guide: overview                                                 blk 0/2 · r run
+  [ ] Guide: effects        │ ─────────────────────────────────────────────────────────────────────────────────────────
+ ▸[ ] Guide: overview       │ # Guide: overview
+  [ ] Map: fuzzy            │
+  [ ] Map: md               │ ```sh
+  [ ] Map: std.bytes      ┌──────────────────────────────────────────────────────────────────┐
+  [ ] Map: std.json       │                                                                  │
+  [ ] Map: std.num        │   SYNCED   WHAT'S NEW                     j/k scroll · Esc close │
+  [ ] Map: std.path       │ ──────────────────────────────────────────────────────────────── │
+  [ ] Map: std.sync       │ Ref: v0.0.25  Commit: abc123 -> def456                         █ │
+  [ ] Map: std.sys        │ A  docs/01.md                                                  █ │
+  [ ] Map: std.text       │ M  docs/02.md                                                  █ │
+  [ ] Map: std.time       │ D  docs/03.md                                                  █ │
+  [ ] Map: vp.core        │ R  docs/04.md                                                  █ │
+  [ ] Map: vp.theme       │ A  docs/05.md                                                  █ │
+  [ ] UPGRADE             │ M  docs/06.md                                                  █ │
+  [ ] intro               │ A  docs/07.md                                                  █ │
+                          │ M  docs/08.md                                                  █ │
+                          │ A  docs/09.md                                                  █ │
+                          │ M  docs/10.md                                                  █ │
+                          │ A  docs/11.md                                                  │ │
+                          │ M  docs/12.md                                                  │ │
+                          │ ───────────────────────────────────────────────────────────────│ │
+                          │                                                                  │
+                          └──────────────────────────────────────────────────────────────────┘
+                            │
+                            │
+                            │
+ ────────────────────────── │
+ PROGRESS                   │
+ ░░░░░░░░░░░░░░░░ 0/16      │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ j/k/PgDn scroll · / search · b rail · m/d · n notes · r/o/p run · C ch · S sync · W diff · ? help · q quit

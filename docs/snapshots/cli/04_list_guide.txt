@@ -1,0 +1,18 @@
+[ ]   guide/bytes  [guide]  Guide: bytes
+[ ]   guide/concurrency  [guide]  Guide: concurrency
+[ ]   guide/effects  [guide]  Guide: effects
+[ ]   guide/ffi  [guide]  Guide: ffi
+[ ]   guide/language  [guide]  Guide: language
+[ ]   guide/naming  [guide]  Guide: naming
+[ ]   guide/overview  [getting-started]  Guide: overview
+[ ]   guide/ownership  [guide]  Guide: ownership
+[ ]   guide/packages  [guide]  Guide: packages
+[ ]   guide/perf  [guide]  Guide: perf
+[ ]   guide/std  [guide]  Guide: std
+[ ]   guide/style  [guide]  Guide: style
+[ ]   guide/testing  [guide]  Guide: testing
+[ ]   guide/traps  [guide]  Guide: traps
+[ ]   guide/ui  [guide]  Guide: ui
+[ ]   guide/upgrading  [guide]  Guide: upgrading
+────────────────────────────────────────────────────────────
+Shown: 16  Progress: ░░░░░░░░░░░░░░░░░░░░ 0/28

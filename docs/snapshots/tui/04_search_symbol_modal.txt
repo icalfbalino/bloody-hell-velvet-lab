@@ -1,0 +1,36 @@
+   BLOOD   VELVET PULSE   release-tag   SYNC REQUIRED (v0.0.25)                                S sync · W diff · ? help
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ▸ALL G R M * N             │   guide   Guide: overview                                                 blk 0/2 · r run
+ ────────────────────────── │ ─────────────────────────────────────────────────────────────────────────────────────────
+  [ ] Guide: effects        │ # Guide: overview
+ ▸[ ] Guide: overview       │
+  [ ] Map: fuzzy            │ ```sh
+  [ ] Map: md               │ blood check
+  [ ] Map: std.bytes      ┌──────────────────────────────────────────────────────────────────┐
+  [ ] Map: std.json       │                                                                  │
+  [ ] Map: std.num        │ SEARCH                                    Enter open · Esc close │
+  [ ] Map: std.path       │ ┌──────────────────────────────────────────────────────────────┐ │
+  [ ] Map: std.sync       │ │write_atomic                                                  │ │
+  [ ] Map: std.sys        │ └──────────────────────────────────────────────────────────────┘ │
+  [ ] Map: std.text       │ ──────────────────────────────────────────────────────────────── │
+  [ ] Map: std.time       │ ▸   SYM   std.sys.Fs.write_atomic map/std.sys              996   │
+  [ ] Map: vp.core        │ pub fn std.sys.Fs.write_atomic(path: str, bytes: [u8])           │
+  [ ] Map: vp.theme       │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          │                                                                  │
+                          └──────────────────────────────────────────────────────────────────┘
+                            │
+                            │
+                            │
+ ────────────────────────── │
+ PROGRESS                   │
+ ░░░░░░░░░░░░░░░░ 0/14      │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ j/k/PgDn scroll · / search · b rail · m/d · n notes · r/o/p run · C ch · S sync · W diff · ? help · q quit

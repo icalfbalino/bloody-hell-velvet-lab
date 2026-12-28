@@ -52,9 +52,12 @@ Specs: [ui-theme.md](./docs/design/ui-theme.md) · [testing.md](./docs/design/te
 - Added WSL2 CodeLLDB debugging configuration (`.vscode/tasks.json`, `.vscode/launch.json`) building `--dev --symbols` binaries into gitignored `build/debug/`.
 - Expanded Layer 1, Layer 2 (`verify.property` for `parse_map_sigs`), and Layer 3 (`tui.TestApp`) test coverage.
 
-### Phase 4 — `vp.gui` Native Windows App (Next)
+### Phase 4 — `vp.gui` Native Desktop App (Completed)
 Specs: [architecture.md](./docs/design/architecture.md) · [ui-theme.md](./docs/design/ui-theme.md) · [testing.md](./docs/design/testing.md)
-- Add `ui` and `ui.app` for native Windows GPU rendering (Direct3D 12 / DirectWrite), isolating WSL2 checks from Vulkan/`wgpu-native`.
-- Build desktop Editorial 2-Pane reader sharing `vp.core` and `vp.theme` (`OpenMono`/`IBM Plex Mono` with code ligatures, sharp `0px` geometry, stippled crimson progress bar).
-- Verify layout and zero-alloc warm redraws via `ui.Window.headless(.Dark)` and `ui.FakeShell`.
-- Add optional Windows PE metadata (`windows: Windows { ... }`) in `apps/gui/package.blood`.
+- Added `ui` (`allow_ffi: true`, `allow_callbacks: ["blood_ui_live_relayout_cb"]`) and `ui.app` (`allow_ffi: true`) to `apps/gui/package.blood` (18 verified deps locked in `package.lock`) plus Windows PE `VERSIONINFO` metadata (`windows: Windows { ... }`).
+- Mapped `vp.theme` (`blood-lang.org` palette, `.tk-*` syntax colors, sharp `0px` geometry, `2px` stamp radius, crimson gradient progress bar) to `ui.Color`, `ui.Font`, and `ui.Style` (`apps/gui/src/palette.blood`).
+- Implemented GUI state machine with precomputed zero-alloc display caches and hierarchical `ui.Id` focus helpers (`apps/gui/src/state.blood`).
+- Built Editorial 2-Pane desktop reader (`260px` Left Rail with `3px` crimson tab rule + auto-collapse `< 860pt`, Reader Canvas with Blood-only crimson gutter, on-demand Bottom Drawer for Runner Output/Preview & Notes, and Search/Diff/Help modals) using `v.row_at`/`v.col_at` (`apps/gui/src/view.blood`).
+- Wired live `ui.app.run` entrypoint with `--cache-dir` & `--help` validation (`apps/gui/src/main.blood`).
+- Added Layer 3 headless `ui.Scene` + `ui.FakeShell` + `ui.OutlineText`, zero-alloc warm redraw (`std.perf.heap_allocs()`), `ui.Window.headless(.Dark)`, and Layer 4 `@tag("e2e")` tests (`apps/gui/src/gui_tests.blood`).
+- **Verified (Windows Native D3D12 + WSL2 Ubuntu 22.04):** Both platforms pass full 5-package `blood check`, `blood lint` (`0` errors/warnings), `55/55` unit/formal/headless tests (incl. zero-alloc warm redraw), and `6/6` live `@tag("e2e")` tests. Windows native `blood build vp.gui.main` and `blood run vp.gui.main -- --help` verified with Windows 11 SDK (`10.0.26100.0` / `10.0.28000.0`) embedding exact PE `VERSIONINFO` (`Velvet Pulse`, `0.1.0`); WSL2 `blood build vp.gui.main --dev --symbols` verified (`ELF 64-bit with debug_info`).

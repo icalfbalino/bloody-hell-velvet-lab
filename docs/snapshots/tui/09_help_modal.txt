@@ -1,0 +1,36 @@
+   BLOOD   VELVET PULSE   release-tag   SYNC REQUIRED (v0.0.25)                                S sync · W diff · ? help
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ▸ALL G R M * N             │   guide   Guide: overview                                                 blk 0/2 · r run
+ ────────────────────────── │ ─────────────────────────────────────────────────────────────────────────────────────────
+  [ ] Guide: effects        │ # Guide: overview
+ ▸[ ] Guide: overview       │
+  [ ] Map: fuzzy            │ ```sh
+  [ ] Map: md               │ blood check
+  [ ] Map: std.bytes        │ ```
+  [ ] Map: std.json         │ ┌──────────────────────────────────────────────────────────┐
+  [ ] Map: std.num          │ │                                                          │
+  [ ] Map: std.path         │ │  KEYBINDINGS                                             │
+  [ ] Map: std.sync         │ │  ──────────────────────────────────────────────────────  │
+  [ ] Map: std.sys          │ │  j / k, Up / Down   Move / scroll                        │
+  [ ] Map: std.text         │ │  PgUp / PgDn, g / G Page / top / bottom                  │
+  [ ] Map: std.time         │ │  Enter              Open selected doc                    │
+  [ ] Map: vp.core          │ │  / or Ctrl+K        Fuzzy search modal                   │
+  [ ] Map: vp.theme         │ │  1..6               Switch source tab (6=Notes)          │
+                            │ │  b                  Toggle left rail                     │
+                            │ │  m / d              Bookmark / Mark done                 │
+                            │ │  n                  Notes drawer (Ctrl+S/D)              │
+                            │ │  r / [ / ] / p / o  Run / -Blk / +Blk / Pvw / Drw        │
+                            │ │  C / S / W          Channel / Sync / What's New          │
+                            │ │  Tab                Cycle focus pane                     │
+                            │ │  Esc / q / Ctrl+C   Close overlay / Quit                 │
+                            │ │                                                          │
+                            │ └──────────────────────────────────────────────────────────┘
+                            │
+                            │
+                            │
+                            │
+ ────────────────────────── │
+ PROGRESS                   │
+ ░░░░░░░░░░░░░░░░ 0/14      │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ j/k/PgDn scroll · / search · b rail · m/d · n notes · r/o/p run · C ch · S sync · W diff · ? help · q quit

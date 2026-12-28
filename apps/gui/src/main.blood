@@ -1,12 +1,71 @@
 namespace vp.gui
 
-pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host } {
-        let mode = vp.theme.detect_mode(false)
-        let stamp = vp.theme.stamp("GUI", mode)
-        let title = vp.theme.heading(vp.core.app_banner(), mode)
-        let msg = "${stamp}  ${title}\nGUI shell ready (Phase 4 will integrate pkg/ui and ui.app on Windows).\n"
-        std.sys.Stdio.write_out(msg)?
-        0
+@derive(Eq)
+priv enum GuiCliAction {
+    Launch { cache_dir: str }
+    ShowHelp
+    BadArg { message: str }
+}
+
+priv fn parse_gui_args(args: Vec<str>) -> GuiCliAction {
+    let cache_dir: str = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--help" || arg == "-h" {
+            return .ShowHelp
+        } else if arg == "--cache-dir" {
+            if i + 1 >= args.len() {
+                return .BadArg { message: "--cache-dir requires a path" }
+            }
+            cache_dir = args[i + 1].clone()
+            i += 2
+        } else {
+            return .BadArg { message: "unknown argument: ${arg} (try: --help or --cache-dir <path>)" }
+        }
+    }
+    .Launch { cache_dir }
+}
+
+priv fn gui_help_text() -> str {
+    "Velvet Pulse GUI — Native Blood Docs Desktop Reader\nUsage: vp-gui [--cache-dir <path>] [--help]\n\nKeys: j/k move  Enter open  / or Ctrl+K search  1..6 tabs  b rail\n      m bookmark  d done  n notes (Ctrl+S save)  r run  [/] prev/next\n      p preview  o drawer  C channel  S sync  W diff  ? help  Esc close  Ctrl+Q quit\n"
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        ui.WindowHost,
+        vp.core.Git.Live,
+        vp.core.BloodCli.Live,
+        vp.core.Sandbox.Live,
+    } {
+        let action = parse_gui_args(std.os.args())
+        let cache_dir = match action {
+            GuiCliAction.ShowHelp => {
+                let _ = try {
+                    std.sys.Stdio.write_out(gui_help_text())?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false,
+                }
+                return 0
+            },
+            GuiCliAction.BadArg { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 2
+            },
+            GuiCliAction.Launch { cache_dir } => {
+                if cache_dir.is_empty() { vp.core.cache_root() } else { cache_dir }
+            },
+        }
+        let state = init_gui_state(cache_dir)
+        ui.app.run(
+            "Velvet Pulse — Blood Docs",
+            1280.0,
+            820.0,
+            move state,
+            { s, mut v => draw_app(s, mut v) },
+            { mut s, move msg, mut cmds => on_msg(mut s, move msg, mut cmds) },
+        )
     }
 }

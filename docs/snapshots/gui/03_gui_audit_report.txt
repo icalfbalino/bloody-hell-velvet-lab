@@ -1,0 +1,27 @@
+=== Velvet Pulse GUI Audit Report (Post-Phase-4) ===
+
+Audited Packages: vp.gui (palette.blood, state.blood, view.blood, main.blood, gui_tests.blood)
+Snapshot Storage: docs/snapshots/ (tracked pure UTF-8 text/ANSI; root snapshots/ removed & unignored)
+
+Fixes Verified:
+- Shift+uppercase/symbol keybindings: C/S/W/? now match shifted ui.KeyIn.Char scalars; plain q quits when no modal/notes field is open.
+- Modal scrim isolation (matching ui.kit.dialog): style_modal_card sets overlay=true, blocks_input=true; scrim sibling rect catches outside clicks while clicks inside modal panels stay isolated.
+- Modal-scoped keybindings & accessibility: v.describe_dialog(), Escape, Ctrl+Q, Search Up/Down/Enter, and Diff <-> Help switching wired inside modal panels.
+- Responsive modal sizing: Search/Diff/Help modals clamp cleanly to viewport width/height.
+- Reader controls: added clickable Notes (n) and [ / ] snippet switcher buttons when multiple runnable Blood blocks exist.
+- Wide/narrow rail separation: Msg.ToggleRail { compact: bool } prevents resizing across 860pt from inverting rail visibility state.
+- Zero-alloc warm redraw: verified std.perf.heap_allocs() == before after two warm frames + invalidate().
+
+Cross-Platform Verification Results:
+- Windows Native (D3D12 + DirectWrite + Win11 SDK 10.0.26100.0/10.0.28000.0):
+  blood check: ok
+  blood lint: exit 0 (0 errors, 0 warnings; 2 pre-existing vp.theme advice notes)
+  blood test --skip-tag e2e --skip-tag snapshot: 56/56 passed (executed=33, cached=23)
+  blood test --tag e2e: 6/6 passed
+  blood test --tag snapshot: 1/1 passed (wrote docs/snapshots/tui/*)
+  blood build vp.gui.main + --help: exit 0
+- WSL2 Ubuntu 22.04 (Vulkan runtime):
+  blood check: ok
+  blood lint: exit 0 (0 errors, 0 warnings; 2 pre-existing vp.theme advice notes)
+  blood test --skip-tag e2e --skip-tag snapshot: 56/56 passed (executed=34, cached=22)
+  blood test --tag e2e: 6/6 passed

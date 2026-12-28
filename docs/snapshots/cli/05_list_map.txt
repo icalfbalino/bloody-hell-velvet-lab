@@ -1,0 +1,14 @@
+[ ]   map/fuzzy  [std]  Map: fuzzy
+[ ]   map/md  [std]  Map: md
+[ ]   map/std.bytes  [std]  Map: std.bytes
+[ ]   map/std.json  [std]  Map: std.json
+[ ]   map/std.num  [std]  Map: std.num
+[ ]   map/std.path  [std]  Map: std.path
+[ ]   map/std.sync  [std]  Map: std.sync
+[ ]   map/std.sys  [std]  Map: std.sys
+[ ]   map/std.text  [std]  Map: std.text
+[ ]   map/std.time  [std]  Map: std.time
+[ ]   map/vp.core  [std]  Map: vp.core
+[ ]   map/vp.theme  [std]  Map: vp.theme
+────────────────────────────────────────────────────────────
+Shown: 12  Progress: ░░░░░░░░░░░░░░░░░░░░ 0/28

@@ -2,8 +2,17 @@ Package {
     name: "vp.gui"
     version: "0.1.0"
     entry: "vp.gui.main"
+    ffi: Ffi {}
+    windows: Windows {
+        product: "Velvet Pulse"
+        description: "Blood Docs & Learning Companion"
+        company: "Velvet Pulse"
+        copyright: "Copyright (c) 2026 Velvet Pulse"
+    }
     deps: [
         Dep { name: "vp.core" }
         Dep { name: "vp.theme" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
 }

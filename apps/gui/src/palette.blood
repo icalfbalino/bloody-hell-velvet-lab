@@ -1,0 +1,314 @@
+namespace vp.gui
+
+priv fn to_ui_color(c: vp.theme.Rgb) -> ui.Color {
+    ui.Color.srgb(c.r, c.g, c.b, 1.0)
+}
+
+priv fn role_color(role: vp.theme.ColorRole) -> ui.Color {
+    to_ui_color(vp.theme.role_rgb(role))
+}
+
+priv fn syntax_color(tok: vp.theme.SyntaxToken) -> ui.Color {
+    to_ui_color(vp.theme.syntax_rgb(tok))
+}
+
+priv fn font_wordmark() -> ui.Font {
+    ui.Font { size_pt: 15.0, face: ui.FACE_BOLD, explicit_face: true, line_height: 18.0 }
+}
+
+priv fn font_heading() -> ui.Font {
+    ui.Font { size_pt: 18.0, face: ui.FACE_SEMIBOLD, explicit_face: true, line_height: 24.0 }
+}
+
+priv fn font_subheading() -> ui.Font {
+    ui.Font { size_pt: 13.0, face: ui.FACE_SEMIBOLD, explicit_face: true, line_height: 18.0 }
+}
+
+priv fn font_body() -> ui.Font {
+    ui.Font { size_pt: 13.5, face: ui.FACE_MONO, explicit_face: true, line_height: 21.0 }
+}
+
+priv fn font_code() -> ui.Font {
+    ui.Font { size_pt: 13.0, face: ui.FACE_MONO, explicit_face: true, line_height: 20.0 }
+}
+
+priv fn font_meta() -> ui.Font {
+    ui.Font { size_pt: 11.5, face: ui.FACE_TABULAR_MONO, explicit_face: true, line_height: 16.0 }
+}
+
+priv fn font_stamp() -> ui.Font {
+    ui.Font { size_pt: 11.0, face: ui.FACE_BOLD, explicit_face: true, line_height: 15.0 }
+}
+
+priv fn style_ground() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Ground)),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_header() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Ground)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(14.0, 8.0),
+    }
+}
+
+priv fn style_footer() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Ground)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(14.0, 6.0),
+    }
+}
+
+priv fn style_rail() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Ground)),
+        corners: .Sharp,
+        pad: ui.Insets.all(10.0),
+    }
+}
+
+priv fn style_reader() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Ground)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(20.0, 14.0),
+    }
+}
+
+priv fn style_drawer() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Surface)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(16.0, 10.0),
+    }
+}
+
+priv fn style_divider() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Divider)),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_tab_track() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.TabTrack)),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_tab_active_rule() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Crimson)),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_code_rail() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Crimson)),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_stamp() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Crimson)),
+        hover_bg: .Some(role_color(.CrimsonHover)),
+        pressed_bg: .Some(role_color(.CrimsonActive)),
+        color: .Some(role_color(.Ground)),
+        corners: .Rounded,
+        radius: vp.theme.metrics().stamp_radius_px.to_f32(),
+        pad: ui.Insets.xy(8.0, 3.0),
+        font: font_stamp(),
+    }
+}
+
+priv fn style_badge_muted() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.BadgeSurface)),
+        hover_bg: .Some(role_color(.Surface)),
+        border: .Some(role_color(.Border)),
+        hover_border: .Some(role_color(.HoverBorder)),
+        border_w: 1.0,
+        color: .Some(role_color(.TextSecondary)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(8.0, 3.0),
+        font: font_meta(),
+    }
+}
+
+priv fn style_action_btn() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Surface)),
+        hover_bg: .Some(role_color(.BadgeSurface)),
+        border: .Some(role_color(.Border)),
+        hover_border: .Some(role_color(.HoverBorder)),
+        border_w: 1.0,
+        color: .Some(role_color(.TextBody)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(9.0, 4.0),
+        font: font_meta(),
+    }
+}
+
+priv fn style_primary_btn() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Crimson)),
+        hover_bg: .Some(role_color(.CrimsonHover)),
+        pressed_bg: .Some(role_color(.CrimsonActive)),
+        color: .Some(role_color(.Ground)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(10.0, 4.0),
+        font: font_stamp(),
+    }
+}
+
+priv fn style_rail_row(selected: bool) -> ui.Style {
+    ui.Style {
+        bg: if selected { .Some(role_color(.BadgeSurface)) } else { .Some(role_color(.Ground)) },
+        hover_bg: .Some(role_color(.Surface)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(8.0, 5.0),
+    }
+}
+
+priv fn style_search_row(selected: bool) -> ui.Style {
+    ui.Style {
+        bg: if selected { .Some(role_color(.BadgeSurface)) } else { .Some(role_color(.Surface)) },
+        hover_bg: .Some(role_color(.BadgeSurface)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(8.0, 6.0),
+    }
+}
+
+priv fn style_progress_track() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.ProgressTrack)),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_progress_fill() -> ui.Style {
+    ui.Style {
+        gradient: .Some(ui.Gradient {
+            from: ui.Color.srgb(184, 22, 46, 1.0),
+            to: ui.Color.srgb(232, 50, 76, 1.0),
+        }),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_field() -> ui.Style {
+    ui.Style {
+        bg: .Some(role_color(.Ground)),
+        border: .Some(role_color(.Border)),
+        hover_border: .Some(role_color(.HoverBorder)),
+        pressed_border: .Some(role_color(.Crimson)),
+        border_w: 1.0,
+        color: .Some(role_color(.TextPrimary)),
+        corners: .Sharp,
+        pad: ui.Insets.xy(10.0, 6.0),
+        font: font_body(),
+    }
+}
+
+priv fn style_modal_backdrop() -> ui.Style {
+    ui.Style {
+        overlay: true,
+        blocks_input: true,
+        bg: .Some(ui.Color.srgb(0, 0, 0, 0.72)),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_clear() -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.clear()),
+        pad: ui.Insets.zero(),
+        corners: .Sharp,
+    }
+}
+
+priv fn style_modal_card() -> ui.Style {
+    ui.Style {
+        overlay: true,
+        blocks_input: true,
+        bg: .Some(role_color(.Surface)),
+        border: .Some(role_color(.HoverBorder)),
+        border_w: 1.0,
+        corners: .Sharp,
+        pad: ui.Insets.all(16.0),
+    }
+}
+
+priv fn style_text(color: ui.Color, font: ui.Font) -> ui.Style {
+    ui.Style {
+        color: .Some(color),
+        font,
+    }
+}
+
+priv fn text_wordmark() -> ui.Style {
+    style_text(role_color(.TextPrimary), font_wordmark())
+}
+
+priv fn text_heading() -> ui.Style {
+    style_text(role_color(.TextHeading), font_heading())
+}
+
+priv fn text_subheading() -> ui.Style {
+    style_text(role_color(.TextHeading), font_subheading())
+}
+
+priv fn text_body() -> ui.Style {
+    style_text(role_color(.TextBody), font_body())
+}
+
+priv fn text_muted() -> ui.Style {
+    style_text(role_color(.TextMuted), font_meta())
+}
+
+priv fn text_dim() -> ui.Style {
+    style_text(role_color(.TextDim), font_meta())
+}
+
+priv fn text_warn() -> ui.Style {
+    style_text(role_color(.AlertCrimson), font_meta())
+}
+
+priv fn text_crimson() -> ui.Style {
+    style_text(role_color(.Crimson), font_meta())
+}
+
+priv fn text_primary_meta() -> ui.Style {
+    style_text(role_color(.TextPrimary), font_meta())
+}
+
+priv fn text_code_kw() -> ui.Style {
+    style_text(syntax_color(.Keyword), font_code())
+}
+
+priv fn text_code_comment() -> ui.Style {
+    style_text(syntax_color(.Comment), font_code())
+}
+
+priv fn text_code_ident() -> ui.Style {
+    style_text(syntax_color(.Identifier), font_code())
+}
+
+priv fn text_code_nonblood() -> ui.Style {
+    style_text(role_color(.TextMuted), font_code())
+}
+
+priv fn text_diff_add() -> ui.Style {
+    style_text(syntax_color(.DiffAdd), font_code())
+}
+
+priv fn text_diff_remove() -> ui.Style {
+    style_text(syntax_color(.DiffRemove), font_code())
+}

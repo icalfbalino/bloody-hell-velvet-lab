@@ -1,0 +1,24 @@
+   BLOOD     release-tag   SYNC REQUIRED (v0.0.25)            S · W · ?
+────────────────────────────────────────────────────────────────────────
+ ▸ALL G R M * N             │   guide   Guide: overview blk 0/2 · r run
+ ────────────────────────── │ ─────────────────────────────────────────
+  [ ] Guide: effects        │ # Guide: overview
+ ▸[ ] Guide: overview       │
+  [ ] Map: fuzzy            │ ```sh
+  [ ] Map: md               │ blood check
+  [ ] Map: std.bytes        │ ```
+  [ ] Map: std.json         │
+  [ ] Map: std.num          │ ▸ RUNNABLE #0 · mode=fragment · r run · [
+  [ ] Map: std.path         │ ```blood
+  [ ] Map: std.sync         │ │ let x: u64 = 1
+  [ ] Map: std.sys          │ ```
+  [ ] Map: std.text         │
+  [ ] Map: std.time         │ ```blood
+  [ ] Map: vp.core          │ │ test "t2" { assert true }
+  [ ] Map: vp.theme         │ ```
+                            │
+ ────────────────────────── │
+ PROGRESS                   │
+ ░░░░░░░░░░░░░░░░ 0/14      │
+────────────────────────────────────────────────────────────────────────
+ / search · b rail · m/d · n note · r/p run · ? help · q quit

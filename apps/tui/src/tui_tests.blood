@@ -509,24 +509,24 @@ priv fn snap_hazard_sanitized() -> str needs { std.sys.Fs, vp.core.BloodCli } {
 @tag("snapshot")
 test "capture tui snapshots" {
     provide { std.sys.Host } {
-        std.sys.Fs.make_dir_all("snapshots/tui")?
+        std.sys.Fs.make_dir_all("docs/snapshots/tui")?
         let main_pair = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_main_120x36() }
-        std.sys.write_text("snapshots/tui/01_main_120x36.txt", main_pair.0)?
-        std.sys.write_text("snapshots/tui/01_main_120x36.ansi", main_pair.1)?
+        std.sys.write_text("docs/snapshots/tui/01_main_120x36.txt", main_pair.0)?
+        std.sys.write_text("docs/snapshots/tui/01_main_120x36.ansi", main_pair.1)?
 
         let narrow_pair = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_narrow_pair() }
-        std.sys.write_text("snapshots/tui/02_narrow_72x24_collapsed.txt", narrow_pair.0)?
-        std.sys.write_text("snapshots/tui/03_narrow_72x24_rail_open.txt", narrow_pair.1)?
+        std.sys.write_text("docs/snapshots/tui/02_narrow_72x24_collapsed.txt", narrow_pair.0)?
+        std.sys.write_text("docs/snapshots/tui/03_narrow_72x24_rail_open.txt", narrow_pair.1)?
 
         let search_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_search_symbol() }
-        std.sys.write_text("snapshots/tui/04_search_symbol_modal.txt", search_txt)?
+        std.sys.write_text("docs/snapshots/tui/04_search_symbol_modal.txt", search_txt)?
 
         let runner_pair = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_runner_pair() }
-        std.sys.write_text("snapshots/tui/05_runner_output_drawer.txt", runner_pair.0)?
-        std.sys.write_text("snapshots/tui/06_runner_preview_drawer.txt", runner_pair.1)?
+        std.sys.write_text("docs/snapshots/tui/05_runner_output_drawer.txt", runner_pair.0)?
+        std.sys.write_text("docs/snapshots/tui/06_runner_preview_drawer.txt", runner_pair.1)?
 
         let notes_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_notes_multiline() }
-        std.sys.write_text("snapshots/tui/07_notes_multiline_drawer.txt", notes_txt)?
+        std.sys.write_text("docs/snapshots/tui/07_notes_multiline_drawer.txt", notes_txt)?
 
         let diff_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
             let s = snap_diff_modal_step1()
@@ -534,12 +534,12 @@ test "capture tui snapshots" {
                 snap_diff_modal_step2(mut s)
             }
         }
-        std.sys.write_text("snapshots/tui/08_diff_modal.txt", diff_txt)?
+        std.sys.write_text("docs/snapshots/tui/08_diff_modal.txt", diff_txt)?
 
         let help_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_help_modal() }
-        std.sys.write_text("snapshots/tui/09_help_modal.txt", help_txt)?
+        std.sys.write_text("docs/snapshots/tui/09_help_modal.txt", help_txt)?
 
         let hazard_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiHazard, Sandbox.TuiFake } { snap_hazard_sanitized() }
-        std.sys.write_text("snapshots/tui/10_hazard_sanitized.txt", hazard_txt)?
+        std.sys.write_text("docs/snapshots/tui/10_hazard_sanitized.txt", hazard_txt)?
     }
 }

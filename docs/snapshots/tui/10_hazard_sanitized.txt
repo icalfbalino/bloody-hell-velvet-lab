@@ -1,0 +1,36 @@
+   BLOOD   VELVET PULSE   release-tag   SYNC REQUIRED (v0.0.25)                                S sync · W diff · ? help
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ▸ALL G R M * N             │   guide   Guide: overview
+ ────────────────────────── │ ─────────────────────────────────────────────────────────────────────────────────────────
+ ▸[ ] Guide: overview       │ # Safe RED
+  [ ] Map: fuzzy            │
+  [ ] Map: md               │ Body  end
+  [ ] Map: std.bytes        │
+  [ ] Map: std.json         │
+  [ ] Map: std.num          │
+  [ ] Map: std.path         │
+  [ ] Map: std.sync         │
+  [ ] Map: std.sys          │
+  [ ] Map: std.text         │
+  [ ] Map: std.time         │
+  [ ] Map: vp.core          │
+  [ ] Map: vp.theme         │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+ ────────────────────────── │
+ PROGRESS                   │
+ ░░░░░░░░░░░░░░░░ 0/13      │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ j/k/PgDn scroll · / search · b rail · m/d · n notes · r/o/p run · C ch · S sync · W diff · ? help · q quit

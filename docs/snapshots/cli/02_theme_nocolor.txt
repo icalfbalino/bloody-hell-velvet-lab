@@ -1,0 +1,26 @@
+[BLOOD]  VELVET PULSE THEME SPECIMEN  [v0.0.25]
+early pre-alpha. offline-first Blood docs & learning companion.
+────────────────────────────────────────────────────────────
+PALETTE
+  ##  #0a0a0a  Ground (matte ink canvas)
+  ##  #131211  Surface (controls, drawers)
+  ##  #dc1f3a  Crimson (brand stamp, keywords)
+  ##  #ff4258  AlertCrimson (drift, warnings)
+  ##  #f2f2f2  TextHeading (section titles)
+  ##  #8a8a8a  TextMuted (metadata, paths)
+  ##  #9ccb7e  DiffAddText (added lines)
+────────────────────────────────────────────────────────────
+ALL  [GUIDE]  REPO  MAP
+────────────────────────────────────────────────────────────
+SYNTAX (.tk-*)
+  // Ink-Stamped Terminal Noir
+  @derive(Copy, Eq)
+  pub fn sync_docs(ch: SyncChannel) -> u64 needs { std.sys.Fs } {
+      let tag = "v0.0.25"
+      42
+  }
+────────────────────────────────────────────────────────────
+PROGRESS & DIFF
+  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░ 7/12
+  + docs/design/ui-theme.md added
+  - legacy ad-hoc colors removed

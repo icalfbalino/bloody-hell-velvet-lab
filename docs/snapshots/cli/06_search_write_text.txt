@@ -1,0 +1,10 @@
+[828]  map/std.sys  [symbol]  std.sys.write_text
+      pub fn std.sys.write_text(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError }
+[187]  map/std.bytes  [symbol]  std.bytes.Bytes.write_spare
+      pub fn std.bytes.Bytes.write_spare(mut b: std.bytes.Bytes, max_add: u64, f: |mut std.bytes.SpareWriter| -> () fails E) -> u64 fails E
+[184]  map/std.bytes  [symbol]  std.bytes.Writer.push_hex
+      pub fn std.bytes.Writer.push_hex(mut w: std.bytes.Writer, x: u64, width: u64, case: std.enc.Case)
+[67]  map/std.sys  [symbol]  std.sys.pal_watch_darwin_stream_stop
+      pub fn std.sys.pal_watch_darwin_stream_stop(h: std.sys.DarwinWatchHandles, c: std.sys.DarwinWatchCtx) needs { std.sys.Fs }
+[49]  map/std.sys  [symbol]  std.sys.pal_watch_darwin_stream_open
+      pub fn std.sys.pal_watch_darwin_stream_open(h: std.sys.DarwinWatchHandles, root: str) -> Option<std.sys.DarwinWatchCtx> needs { std.sys.Fs }
