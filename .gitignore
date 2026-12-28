@@ -1,0 +1,15 @@
+# Blood build outputs & local store
+.blood/
+*.exe
+*.pdb
+*.obj
+*.o
+*.ll
+*.bc
+/bin/
+/build/
+/out/
+
+# Editor / OS
+.DS_Store
+Thumbs.db

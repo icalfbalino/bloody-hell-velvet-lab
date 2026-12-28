@@ -1,0 +1,138 @@
+namespace vp.theme
+
+priv fn has_esc(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) == 27 {
+            return true
+        }
+    }
+    false
+}
+
+test "palette hex matches blood-lang.org" {
+    assert role_rgb(.Ground).to_hex() == "#0a0a0a"
+    assert role_rgb(.Surface).to_hex() == "#131211"
+    assert role_rgb(.BadgeSurface).to_hex() == "#242424"
+    assert role_rgb(.Border).to_hex() == "#343230"
+    assert role_rgb(.HoverBorder).to_hex() == "#5a5650"
+    assert role_rgb(.Divider).to_hex() == "#262626"
+    assert role_rgb(.TabTrack).to_hex() == "#505050"
+    assert role_rgb(.TextPrimary).to_hex() == "#ffffff"
+    assert role_rgb(.TextHeading).to_hex() == "#f2f2f2"
+    assert role_rgb(.TextBody).to_hex() == "#e3e1dd"
+    assert role_rgb(.TextSecondary).to_hex() == "#a2a2a2"
+    assert role_rgb(.TextMuted).to_hex() == "#8a8a8a"
+    assert role_rgb(.TextDim).to_hex() == "#686868"
+    assert role_rgb(.Crimson).to_hex() == "#dc1f3a"
+    assert role_rgb(.CrimsonHover).to_hex() == "#f23652"
+    assert role_rgb(.CrimsonActive).to_hex() == "#c0182f"
+    assert role_rgb(.AlertCrimson).to_hex() == "#ff4258"
+    assert role_rgb(.DiffAddText).to_hex() == "#9ccb7e"
+    assert role_rgb(.DiffRemoveText).to_hex() == "#ff4258"
+    assert role_rgb(.ProgressTrack).to_hex() == "#202020"
+}
+
+test "syntax token hex matches blood-lang.org" {
+    assert syntax_rgb(.Keyword).to_hex() == "#dc1f3a"
+    assert syntax_rgb(.TypeName).to_hex() == "#a8a195"
+    assert syntax_rgb(.Function).to_hex() == "#ffffff"
+    assert syntax_rgb(.Attribute).to_hex() == "#ffffff"
+    assert syntax_rgb(.StringLit).to_hex() == "#d1bc8c"
+    assert syntax_rgb(.NumberLit).to_hex() == "#d1bc8c"
+    assert syntax_rgb(.Punctuation).to_hex() == "#686868"
+    assert syntax_rgb(.Comment).to_hex() == "#686868"
+    assert syntax_rgb(.Identifier).to_hex() == "#e3e1dd"
+    assert syntax_rgb(.DiffAdd).to_hex() == "#9ccb7e"
+    assert syntax_rgb(.DiffRemove).to_hex() == "#ff4258"
+}
+
+test "metrics match editorial 2-pane spec" {
+    let m = metrics()
+    assert m.rail_width_px == 260
+    assert m.rail_width_cols == 28
+    assert m.radius_px == 0
+    assert m.stamp_radius_px == 2
+    assert m.active_tab_px == 3
+    assert m.space_1 == 8
+    assert m.space_2 == 16
+    assert m.space_3 == 32
+    assert m.space_4 == 64
+}
+
+test "rgb to ansi256 maps grays and crimson" {
+    assert role_rgb(.Ground).to_ansi256() == 232
+    assert Rgb { r: 0, g: 0, b: 0 }.to_ansi256() == 16
+    assert role_rgb(.TextPrimary).to_ansi256() == 231
+    assert role_rgb(.Crimson).to_ansi256() == 167
+    assert role_rgb(.CrimsonActive).to_ansi256() == 161
+    let gray = role_rgb(.TextDim).to_ansi256()
+    assert gray >= 232 && gray <= 255
+}
+
+test "detect_mode honors flags and env vars" {
+    provide { std.sys.Env.Test } {
+        assert detect_mode(true) is .NoColor
+        assert detect_mode(false) is .Ansi256
+
+        std.sys.Env.Test.set("NO_COLOR", "")
+        assert detect_mode(false) is .Ansi256
+
+        std.sys.Env.Test.set("COLORTERM", "truecolor")
+        assert detect_mode(false) is .TrueColor
+
+        std.sys.Env.Test.set("NO_COLOR", "1")
+        assert detect_mode(false) is .NoColor
+    }
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("TERM", "dumb")
+        std.sys.Env.Test.set("COLORTERM", "truecolor")
+        assert detect_mode(false) is .NoColor
+    }
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("WT_SESSION", "abc-123")
+        assert detect_mode(false) is .TrueColor
+    }
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("TERM_PROGRAM", "vscode")
+        assert detect_mode(false) is .TrueColor
+    }
+}
+
+test "no_color mode emits zero escape bytes" {
+    let tabs: Vec<str> = ["ALL", "GUIDE", "REPO"]
+    assert !has_esc(paint_fg("hi", role_rgb(.Crimson), .NoColor))
+    assert !has_esc(paint_fg_bg("hi", role_rgb(.Ground), role_rgb(.Crimson), true, false, .NoColor))
+    assert !has_esc(stamp("BLOOD", .NoColor))
+    assert stamp("BLOOD", .NoColor) == "[BLOOD]"
+    assert !has_esc(badge_muted("v0.0.25", .NoColor))
+    assert badge_muted("v0.0.25", .NoColor) == "[v0.0.25]"
+    assert !has_esc(heading("TITLE", .NoColor))
+    assert !has_esc(callout_warn("warn", .NoColor))
+    assert !has_esc(syntax_span(.Comment, "// hi", .NoColor))
+    assert !has_esc(rule(12, .NoColor))
+    assert !has_esc(progress_bar(3, 6, 10, .NoColor))
+    assert !has_esc(tab_bar(tabs, 1, .NoColor))
+    assert !has_esc(specimen(.NoColor))
+}
+
+test "truecolor and ansi256 emit expected sgr codes" {
+    let s_tc = stamp("BLOOD", .TrueColor)
+    assert has_esc(s_tc)
+    assert s_tc.contains("48;2;220;31;58")
+    assert s_tc.contains("38;2;10;10;10")
+
+    let s_256 = paint_fg("BLOOD", role_rgb(.Crimson), .Ansi256)
+    assert has_esc(s_256)
+    assert s_256.contains("38;5;167")
+
+    let c_tc = syntax_span(.Comment, "// hi", .TrueColor)
+    assert c_tc.contains("[3;38;2;104;104;104m")
+}
+
+test "progress_bar handles edge cases" {
+    assert progress_bar(0, 0, 8, .NoColor) == "░░░░░░░░ 0/0"
+    assert progress_bar(0, 10, 4, .NoColor) == "░░░░ 0/10"
+    assert progress_bar(5, 10, 4, .NoColor) == "▓▓░░ 5/10"
+    assert progress_bar(15, 10, 4, .NoColor) == "▓▓▓▓ 10/10"
+    assert progress_bar(3, 6, 0, .NoColor) == " 3/6"
+}

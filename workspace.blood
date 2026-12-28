@@ -1,0 +1,10 @@
+Workspace {
+    toolchain: "0.0.25"
+    members: [
+        "pkg/core",
+        "pkg/theme",
+        "apps/cli",
+        "apps/tui",
+        "apps/gui",
+    ]
+}

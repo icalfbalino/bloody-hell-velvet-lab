@@ -1,0 +1,421 @@
+namespace vp.core
+
+pub const UPSTREAM_REPO_URL: str = "https://github.com/anomalyco/blood.git"
+pub const DEFAULT_TIMEOUT_MS: u64 = 15_000
+
+@derive(Copy, Eq, Hash)
+pub enum SyncChannel {
+    ReleaseTag
+    LatestHead
+}
+
+@derive(Copy, Eq)
+pub enum DocSource {
+    RepoMirror
+    LocalGuide
+    LocalMap
+}
+
+@derive(Copy, Eq)
+pub enum DocCategory {
+    GettingStarted
+    Guide
+    Feature
+    Skill
+    Editor
+    Example
+    PackageReadme
+    StdSignature
+}
+
+@derive(Eq)
+pub struct DocEntry {
+    pub id: str
+    pub title: str
+    pub path: str
+    pub category: DocCategory
+    pub source: DocSource
+    pub summary: str = ""
+}
+
+@derive(Eq)
+pub struct Heading {
+    pub level: u8
+    pub text: str
+    pub anchor: str
+    pub line: u64
+}
+
+@derive(Copy, Eq)
+pub enum SnippetKind {
+    ProgramMain
+    TestSuite
+    Declarations
+    Fragment
+}
+
+@derive(Eq)
+pub struct CodeBlock {
+    pub index: u64
+    pub lang: str
+    pub source: str
+    pub start_line: u64
+    pub kind: SnippetKind
+}
+
+@derive(Eq)
+pub struct DocDocument {
+    pub entry: DocEntry
+    pub markdown: str
+    pub headings: Vec<Heading>
+    pub code_blocks: Vec<CodeBlock>
+}
+
+@derive(Copy, Eq)
+pub enum DiffStatus {
+    Added
+    Modified
+    Deleted
+    Renamed
+}
+
+@derive(Eq)
+pub struct DiffEntry {
+    pub status: DiffStatus
+    pub path: str
+    pub doc_id: str
+}
+
+@derive(Eq)
+pub struct SyncReport {
+    pub channel: SyncChannel
+    pub target_ref: str
+    pub prev_commit: str
+    pub next_commit: str
+    pub changed: Vec<DiffEntry>
+    pub upgrade_excerpt: str
+    pub synced_at_unix: i64
+}
+
+@derive(Eq)
+pub struct SearchHit {
+    pub doc_id: str
+    pub title: str
+    pub match_field: str
+    pub snippet: str
+    pub score: i64
+}
+
+@derive(Copy, Eq)
+pub enum RunMode {
+    Run
+    Test
+    Check
+    WrappedRun
+}
+
+@derive(Eq)
+pub struct RunRequest {
+    pub source: str
+    pub mode: RunMode
+    pub wrapped_preview: str = ""
+    pub timeout_ms: u64 = 15_000
+}
+
+@derive(Eq)
+pub struct RunResult {
+    pub mode: RunMode
+    pub exit_code: i32
+    pub stdout: str
+    pub stderr: str
+    pub duration_ms: u64
+    pub timed_out: bool
+}
+
+@derive(Eq)
+pub enum StartupStatus {
+    Ready { doc_count: u64, installed_tag: str }
+    EmptyCache { installed_tag: str }
+    VersionDrift { have_ref: str, want_tag: str, doc_count: u64 }
+    ToolchainMissing { doc_count: u64 }
+}
+
+@derive(Eq, Show)
+pub struct ProcessFailure {
+    pub code: i32
+    pub message: str
+}
+
+@derive(std.Json, Eq)
+pub struct NoteEntry {
+    pub doc_id: str
+    pub body: str
+    pub updated_at_unix: i64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct LearningState {
+    pub schema_version: u64 = 1
+    pub channel: str = "release-tag"
+    pub synced_ref: str = ""
+    pub synced_commit: str = ""
+    pub bookmarks: Vec<str>
+    pub completed_ids: Vec<str>
+    pub notes: Vec<NoteEntry>
+}
+
+pub fn app_banner() -> str {
+    "Velvet Pulse — Blood Docs & Learning Companion (v0.1.0)"
+}
+
+pub fn default_state(synced_ref: str) -> LearningState {
+    LearningState {
+        schema_version: 1,
+        channel: "release-tag",
+        synced_ref: synced_ref.clone(),
+        synced_commit: "",
+        bookmarks: [],
+        completed_ids: [],
+        notes: [],
+    }
+}
+
+pub fn channel_label(ch: SyncChannel) -> str {
+    match ch {
+        SyncChannel.ReleaseTag => "release-tag",
+        SyncChannel.LatestHead => "latest-head",
+    }
+}
+
+pub fn parse_channel(s: str) -> Option<SyncChannel> {
+    if s == "release-tag" || s == "release" {
+        .Some(.ReleaseTag)
+    } else if s == "latest-head" || s == "latest" {
+        .Some(.LatestHead)
+    } else {
+        .None
+    }
+}
+
+pub fn source_label(src: DocSource) -> str {
+    match src {
+        DocSource.RepoMirror => "repo",
+        DocSource.LocalGuide => "guide",
+        DocSource.LocalMap => "map",
+    }
+}
+
+pub fn category_label(cat: DocCategory) -> str {
+    match cat {
+        DocCategory.GettingStarted => "getting-started",
+        DocCategory.Guide => "guide",
+        DocCategory.Feature => "feature",
+        DocCategory.Skill => "skill",
+        DocCategory.Editor => "editor",
+        DocCategory.Example => "example",
+        DocCategory.PackageReadme => "pkg",
+        DocCategory.StdSignature => "std",
+    }
+}
+
+pub fn snippet_kind_label(kind: SnippetKind) -> str {
+    match kind {
+        SnippetKind.ProgramMain => "main",
+        SnippetKind.TestSuite => "test",
+        SnippetKind.Declarations => "decls",
+        SnippetKind.Fragment => "fragment",
+    }
+}
+
+pub fn diff_status_label(st: DiffStatus) -> str {
+    match st {
+        DiffStatus.Added => "A",
+        DiffStatus.Modified => "M",
+        DiffStatus.Deleted => "D",
+        DiffStatus.Renamed => "R",
+    }
+}
+
+pub fn run_mode_label(mode: RunMode) -> str {
+    match mode {
+        RunMode.Run => "run",
+        RunMode.Test => "test",
+        RunMode.Check => "check",
+        RunMode.WrappedRun => "wrapped-run",
+    }
+}
+
+/// Resolves the OS-appropriate Velvet Pulse cache directory outside the Git repository.
+pub fn cache_root() -> str needs { std.sys.Env } {
+    match std.os.target() {
+        std.os.Os.Windows => {
+            if std.sys.Env.var("LOCALAPPDATA") is .Some(base) && !base.is_empty() {
+                return std.path.join(base, "velvet-pulse")
+            }
+            if std.sys.Env.var("USERPROFILE") is .Some(home) && !home.is_empty() {
+                return std.path.join(home, ".velvet-pulse")
+            }
+            ".velvet-pulse-cache"
+        },
+        _ => {
+            if std.sys.Env.var("XDG_CACHE_HOME") is .Some(xdg) && !xdg.is_empty() {
+                return std.path.join(xdg, "velvet-pulse")
+            }
+            if std.sys.Env.var("HOME") is .Some(home) && !home.is_empty() {
+                return std.path.join(std.path.join(home, ".cache"), "velvet-pulse")
+            }
+            ".velvet-pulse-cache"
+        },
+    }
+}
+
+pub fn mirror_dir(cache_dir: str) -> str {
+    std.path.join(cache_dir, "mirror")
+}
+
+pub fn state_path(cache_dir: str) -> str {
+    std.path.join(cache_dir, "state.json")
+}
+
+priv fn parent_dir_of(path: str) -> str {
+    let last_sep: Option<u64> = .None
+    for i in 0..path.len() {
+        let ch = path.byte(i)
+        if ch == '/' || ch == '\\' {
+            last_sep = .Some(i)
+        }
+    }
+    let .Some(idx) = last_sep else { return "" }
+    if idx == 0 {
+        return ""
+    }
+    let slice: view str = path[0..idx]
+    slice.to_owned()
+}
+
+/// Saves `state` atomically to `path`, creating parent directories if needed.
+pub fn save_state(path: str, state: LearningState) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = parent_dir_of(path)
+    if !parent.is_empty() && parent != "." && parent != "/" {
+        std.sys.Fs.make_dir_all(parent)?
+    }
+    let text = std.json.encode(state)
+    std.sys.write_text(path, text)?
+}
+
+/// Loads `state` strictly from `path`.
+pub fn load_state(path: str) -> LearningState needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let raw = std.sys.Fs.read_text(path)?
+    std.json.decode<LearningState>(raw)?
+}
+
+/// Loads `state` from `path`, falling back to `default_state("")` when missing or unreadable.
+pub fn load_state_or_default(path: str) -> LearningState needs { std.sys.Fs } {
+    try {
+        load_state(path)?
+    } catch {
+        std.sys.IoError { .. } => default_state(""),
+        std.Malformed { .. } => default_state(""),
+        std.json.Bad { .. } => default_state(""),
+    }
+}
+
+priv fn find_str_index(xs: Vec<str>, target: str) -> Option<u64> {
+    for i in 0..xs.len() {
+        if xs[i] == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn find_note_index(notes: Vec<NoteEntry>, doc_id: str) -> Option<u64> {
+    for i in 0..notes.len() {
+        if notes[i].doc_id == doc_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn is_bookmarked(state: LearningState, doc_id: str) -> bool {
+    find_str_index(state.bookmarks, doc_id) is .Some(_)
+}
+
+/// Toggles `doc_id` in `state.bookmarks` without duplicates. Returns `true` if now bookmarked.
+pub fn toggle_bookmark(mut state: LearningState, doc_id: str) -> bool {
+    if find_str_index(state.bookmarks, doc_id) is .Some(idx) {
+        let _ = state.bookmarks.remove(idx) ?? ""
+        return false
+    }
+    state.bookmarks.push(doc_id.clone())
+    true
+}
+
+pub fn is_completed(state: LearningState, doc_id: str) -> bool {
+    find_str_index(state.completed_ids, doc_id) is .Some(_)
+}
+
+/// Toggles `doc_id` in `state.completed_ids` without duplicates. Returns `true` if now completed.
+pub fn toggle_completed(mut state: LearningState, doc_id: str) -> bool {
+    if find_str_index(state.completed_ids, doc_id) is .Some(idx) {
+        let _ = state.completed_ids.remove(idx) ?? ""
+        return false
+    }
+    state.completed_ids.push(doc_id.clone())
+    true
+}
+
+pub fn get_note(state: LearningState, doc_id: str) -> Option<str> {
+    let .Some(idx) = find_note_index(state.notes, doc_id) else { return .None }
+    .Some(state.notes[idx].body.clone())
+}
+
+/// Deletes the note attached to `doc_id`. Returns `true` if a note was removed.
+pub fn delete_note(mut state: LearningState, doc_id: str) -> bool {
+    let .Some(idx) = find_note_index(state.notes, doc_id) else { return false }
+    let _ = state.notes.remove(idx) ?? NoteEntry { doc_id: "", body: "" }
+    true
+}
+
+/// Inserts, updates, or (when `body` trims empty) deletes the note for `doc_id`.
+pub fn upsert_note(mut state: LearningState, doc_id: str, body: str, now_unix: i64) {
+    let trimmed = body.trim()
+    if trimmed.is_empty() {
+        let _ = delete_note(mut state, doc_id)
+        return
+    }
+    if find_note_index(state.notes, doc_id) is .Some(idx) {
+        let entry = NoteEntry {
+            doc_id: doc_id.clone(),
+            body: trimmed,
+            updated_at_unix: now_unix,
+        }
+        let _ = std.mem.replace(mut state.notes[idx], move entry)
+        return
+    }
+    state.notes.push(NoteEntry {
+        doc_id: doc_id.clone(),
+        body: trimmed,
+        updated_at_unix: now_unix,
+    })
+}
+
+pub fn set_channel(mut state: LearningState, ch: SyncChannel) {
+    state.channel = channel_label(ch)
+}
+
+pub fn state_channel(state: LearningState) -> SyncChannel {
+    parse_channel(state.channel) ?? .ReleaseTag
+}
+
+/// Counts `(completed_in_catalog, total_in_catalog)` for progress display.
+pub fn progress_counts(state: LearningState, entries: Vec<DocEntry>) -> (u64, u64) {
+    let done: u64 = 0
+    for entry in entries {
+        if is_completed(state, entry.id) {
+            done += 1
+        }
+    }
+    (done, entries.len())
+}

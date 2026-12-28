@@ -1,0 +1,269 @@
+namespace vp.core
+
+priv fn is_ascii_alnum(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+priv fn to_ascii_lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' {
+        c + 32
+    } else {
+        c
+    }
+}
+
+priv fn slugify_heading(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let prev_dash = false
+    for i in 0..text.len() {
+        let ch = to_ascii_lower(text.byte(i))
+        if is_ascii_alnum(ch) {
+            out.push_byte(ch)
+            prev_dash = false
+        } else if (ch == ' ' || ch == '-' || ch == '_') && out.len() > 0 && !prev_dash {
+            out.push_byte('-')
+            prev_dash = true
+        }
+    }
+    let s = out.to_str() ?? ""
+    if s.ends_with("-") && s.len() > 0 {
+        let trimmed: view str = s[0..(s.len() - 1)]
+        return trimmed.to_owned()
+    }
+    s
+}
+
+priv fn parse_fence_open(line: str) -> Option<(u8, u64, str)> {
+    let trimmed = line.trim()
+    if trimmed.len() < 3 {
+        return .None
+    }
+    let ch = trimmed.byte(0)
+    if ch != '`' && ch != '~' {
+        return .None
+    }
+    let count: u64 = 0
+    while count < trimmed.len() && trimmed.byte(count) == ch {
+        count += 1
+    }
+    if count < 3 {
+        return .None
+    }
+    let info_view: view str = trimmed[count..trimmed.len()]
+    let info_trim = info_view.trim()
+    let lang = if info_trim.is_empty() {
+        ""
+    } else {
+        info_trim.split(" ")[0].trim()
+    }
+    .Some((ch, count, lang))
+}
+
+priv fn is_fence_close(line: str, marker: u8, min_len: u64) -> bool {
+    let trimmed = line.trim()
+    if trimmed.len() < min_len {
+        return false
+    }
+    let count: u64 = 0
+    while count < trimmed.len() && trimmed.byte(count) == marker {
+        count += 1
+    }
+    count >= min_len && count == trimmed.len()
+}
+
+/// Extracts ATX Markdown headings (`#` through `######`), ignoring fenced code blocks.
+pub fn extract_headings(markdown: str) -> Vec<Heading> {
+    let headings: Vec<Heading> = []
+    let in_fence = false
+    let fence_char: u8 = '`'
+    let fence_len: u64 = 0
+    let line_no: u64 = 0
+    for line in markdown.lines() {
+        line_no += 1
+        if in_fence {
+            if is_fence_close(line, fence_char, fence_len) {
+                in_fence = false
+            }
+            continue
+        }
+        if parse_fence_open(line) is .Some((ch, count, _)) {
+            in_fence = true
+            fence_char = ch
+            fence_len = count
+            continue
+        }
+        let level: u64 = 0
+        while level < line.len() && level < 6 && line.byte(level) == '#' {
+            level += 1
+        }
+        if level >= 1 && level < line.len() && line.byte(level) == ' ' {
+            let text_view: view str = line[(level + 1)..line.len()]
+            let text = text_view.trim()
+            if !text.is_empty() {
+                headings.push(Heading {
+                    level: level.to_u8(),
+                    text: text.clone(),
+                    anchor: slugify_heading(text),
+                    line: line_no,
+                })
+            }
+        }
+    }
+    headings
+}
+
+/// Classifies a Blood snippet into its appropriate execution mode.
+pub fn classify_snippet(source: str) -> SnippetKind {
+    if source.contains("pub fn main(") || source.contains("fn main(") {
+        return .ProgramMain
+    }
+    for line in source.lines() {
+        let t = line.trim()
+        if t.starts_with("test \"") {
+            return .TestSuite
+        }
+    }
+    let has_decl = false
+    for line in source.lines() {
+        let t = line.trim()
+        if t.starts_with("pub fn ") || t.starts_with("priv fn ") || t.starts_with("fn ") || t.starts_with("pub struct ") || t.starts_with("priv struct ") || t.starts_with("struct ") || t.starts_with("pub enum ") || t.starts_with("priv enum ") || t.starts_with("enum ") || t.starts_with("pub service ") || t.starts_with("service ") || t.starts_with("pub trait ") || t.starts_with("trait ") || t.starts_with("impl ") || t.starts_with("pub layer ") || t.starts_with("layer ") || t.starts_with("namespace ") {
+            has_decl = true
+        }
+    }
+    if has_decl {
+        return .Declarations
+    }
+    .Fragment
+}
+
+/// Extracts all fenced code blocks cleanly, never trapping on unclosed EOF fences.
+pub fn extract_code_blocks(markdown: str) -> Vec<CodeBlock> {
+    let blocks: Vec<CodeBlock> = []
+    let in_fence = false
+    let fence_char: u8 = '`'
+    let fence_len: u64 = 0
+    let lang: str = ""
+    let start_line: u64 = 0
+    let buf = std.bytes.Bytes.new()
+    let line_no: u64 = 0
+    for line in markdown.lines() {
+        line_no += 1
+        if !in_fence {
+            if parse_fence_open(line) is .Some((ch, count, info_lang)) {
+                in_fence = true
+                fence_char = ch
+                fence_len = count
+                lang = info_lang
+                start_line = line_no + 1
+                buf.clear()
+            }
+            continue
+        }
+        if is_fence_close(line, fence_char, fence_len) {
+            let src = buf.to_str() ?? ""
+            let idx = blocks.len()
+            let kind = classify_snippet(src)
+            blocks.push(CodeBlock {
+                index: idx,
+                lang: lang.clone(),
+                source: src,
+                start_line,
+                kind,
+            })
+            in_fence = false
+            buf.clear()
+            continue
+        }
+        buf.push_str(line)
+        buf.push_byte('\n')
+    }
+    if in_fence {
+        let src = buf.to_str() ?? ""
+        let idx = blocks.len()
+        let kind = classify_snippet(src)
+        blocks.push(CodeBlock {
+            index: idx,
+            lang: lang.clone(),
+            source: src,
+            start_line,
+            kind,
+        })
+    }
+    blocks
+}
+
+/// Prepends `namespace vp.sandbox` when `source` lacks an explicit `namespace` declaration.
+pub fn ensure_namespace(source: str) -> str {
+    for line in source.lines() {
+        if line.trim().starts_with("namespace ") {
+            return source.clone()
+        }
+    }
+    "namespace vp.sandbox\n\n${source}"
+}
+
+/// Wraps a bare Blood fragment into an executable `vp.sandbox.main` program.
+pub fn wrap_fragment(source: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("namespace vp.sandbox\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n")
+    for line in source.lines() {
+        out.push_str("        ")
+        out.push_str(line)
+        out.push_byte('\n')
+    }
+    out.push_str("        0\n    }\n}\n")
+    out.to_str() ?? ""
+}
+
+/// Builds a `RunRequest` with auto-detected mode and transparent wrapper preview.
+pub fn build_run_request(source: str, timeout_ms: u64) -> RunRequest {
+    let effective_timeout = if timeout_ms == 0 { DEFAULT_TIMEOUT_MS } else { timeout_ms }
+    match classify_snippet(source) {
+        SnippetKind.ProgramMain => RunRequest {
+            source: source.clone(),
+            mode: .Run,
+            wrapped_preview: "",
+            timeout_ms: effective_timeout,
+        },
+        SnippetKind.TestSuite => RunRequest {
+            source: source.clone(),
+            mode: .Test,
+            wrapped_preview: "",
+            timeout_ms: effective_timeout,
+        },
+        SnippetKind.Declarations => RunRequest {
+            source: source.clone(),
+            mode: .Check,
+            wrapped_preview: "",
+            timeout_ms: effective_timeout,
+        },
+        SnippetKind.Fragment => RunRequest {
+            source: source.clone(),
+            mode: .WrappedRun,
+            wrapped_preview: wrap_fragment(source),
+            timeout_ms: effective_timeout,
+        },
+    }
+}
+
+pub fn parse_document(move entry: DocEntry, markdown: str) -> DocDocument {
+    let headings = extract_headings(markdown)
+    let code_blocks = extract_code_blocks(markdown)
+    DocDocument {
+        entry,
+        markdown: markdown.clone(),
+        headings,
+        code_blocks,
+    }
+}
+
+/// Renders Markdown to ANSI terminal output via the first-party `md` package.
+pub fn render_markdown_ansi(markdown: str, width: u64) -> str {
+    let w = if width == 0 { 80 } else { width }
+    md.to_ansi(markdown, w)
+}
+
+/// Returns clean plain Markdown text with CRLF normalized to LF.
+pub fn render_markdown_plain(markdown: str) -> str {
+    markdown.replace("\r\n", "\n")
+}

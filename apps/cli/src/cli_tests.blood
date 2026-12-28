@@ -1,0 +1,142 @@
+namespace vp.cli
+
+priv layer Git.CliFake: vp.core.Git needs { std.sys.Fs } {
+    fn clone_sparse(_repo_url: str, dest: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {
+        std.sys.Fs.make_dir_all(std.path.join(dest, "docs"))?
+        std.sys.write_text(std.path.join(dest, "docs/intro.md"), "# Intro\n")?
+        std.sys.write_text(std.path.join(dest, "UPGRADE.md"), "# Upgrade\n- fake note\n")?
+    }
+    fn fetch_and_checkout(_dir: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {}
+    fn rev_parse_head(_dir: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "c0ffee" }
+    fn diff_name_status(_dir: str, _prev: str, _next: str) -> Vec<vp.core.DiffEntry> fails { std.sys.IoError, vp.core.ProcessFailure } { [] }
+}
+
+priv layer BloodCli.CliFake: vp.core.BloodCli {
+    fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.25" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview", "effects"] }
+    fn guide_topic(topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
+        "# Guide ${topic}\n\n```blood\nlet x: u64 = 1\n```\n"
+    }
+    fn map_sigs(target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
+        "pub fn ${target}demo() -> u64"
+    }
+}
+
+priv layer Sandbox.CliFake: vp.core.Sandbox {
+    fn execute(req: vp.core.RunRequest) -> vp.core.RunResult fails { std.sys.IoError, vp.core.ProcessFailure } {
+        vp.core.RunResult {
+            mode: req.mode,
+            exit_code: 0,
+            stdout: "sandbox fake output\n",
+            stderr: "",
+            duration_ms: 12,
+            timed_out: false,
+        }
+    }
+}
+
+priv fn has_esc(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) == 27 {
+            return true
+        }
+    }
+    false
+}
+
+test "parse_args handles all Phase 1 commands and flags" {
+    assert parse_args([]).command is .Banner
+    assert parse_args(["theme", "--no-color"]).color is .ForceNoColor
+    assert parse_args(["sync", "--latest"]).command is .Sync { channel: .LatestHead }
+    assert parse_args(["list", "--source", "guide", "--bookmarked"]).command is .List { source: .Guide, bookmarked_only: true, unread_only: false }
+    assert parse_args(["read", "guide/overview", "--raw"]).command is .Read { doc_id: "guide/overview", raw: true }
+    assert parse_args(["search", "typed", "effects", "--limit", "5"]).command is .Search { query: "typed effects", limit: 5 }
+    assert parse_args(["diff"]).command is .Diff
+    assert parse_args(["run", "guide/overview", "--block", "1", "--timeout-ms", "5000"]).command is .Run { target: "guide/overview", block_index: 1, timeout_ms: 5000 }
+    assert parse_args(["bookmark", "guide/effects"]).command is .Bookmark { doc_id: "guide/effects" }
+    assert parse_args(["progress"]).command is .ProgressShow
+    assert parse_args(["progress", "done", "guide/effects"]).command is .ProgressToggle { doc_id: "guide/effects" }
+    assert parse_args(["note", "guide/effects", "set", "great", "doc"]).command is .NoteSet { doc_id: "guide/effects", body: "great doc" }
+    assert parse_args(["note", "guide/effects", "delete"]).command is .NoteDelete { doc_id: "guide/effects" }
+    assert parse_args(["bogus"]).command is .UsageError { .. }
+}
+
+test "execute_cmd runs full CLI flow in MemFs with fake layers" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.CliFake, BloodCli.CliFake, Sandbox.CliFake } {
+        let sync_res = execute_cmd(.Sync { channel: .ReleaseTag }, "/vp", .NoColor)
+        assert sync_res.exit_code == 0
+        assert sync_res.stdout.contains("[SYNCED]")
+        assert sync_res.stdout.contains("c0ffee")
+        assert !has_esc(sync_res.stdout)
+
+        let list_res = execute_cmd(.List { source: .All, bookmarked_only: false, unread_only: false }, "/vp", .NoColor)
+        assert list_res.exit_code == 0
+        assert list_res.stdout.contains("guide/effects")
+        assert list_res.stdout.contains("repo/docs/intro.md")
+
+        let search_res = execute_cmd(.Search { query: "effects", limit: 5 }, "/vp", .NoColor)
+        assert search_res.exit_code == 0
+        assert search_res.stdout.contains("guide/effects")
+
+        let bm_res = execute_cmd(.Bookmark { doc_id: "guide/effects" }, "/vp", .NoColor)
+        assert bm_res.exit_code == 0
+        assert bm_res.stdout.contains("bookmarked")
+
+        let done_res = execute_cmd(.ProgressToggle { doc_id: "guide/effects" }, "/vp", .NoColor)
+        assert done_res.exit_code == 0
+        assert done_res.stdout.contains("completed")
+
+        let note_set = execute_cmd(.NoteSet { doc_id: "guide/effects", body: "remember layers" }, "/vp", .NoColor)
+        assert note_set.exit_code == 0
+
+        let read_res = execute_cmd(.Read { doc_id: "guide/effects", raw: true }, "/vp", .NoColor)
+        assert read_res.exit_code == 0
+        assert read_res.stdout.contains("BOOKMARKED")
+        assert read_res.stdout.contains("DONE")
+        assert read_res.stdout.contains("remember layers")
+        assert !has_esc(read_res.stdout)
+
+        let run_res = execute_cmd(.Run { target: "guide/effects", block_index: 0, timeout_ms: 10_000 }, "/vp", .NoColor)
+        assert run_res.exit_code == 0
+        assert run_res.stdout.contains("WRAPPED PREVIEW")
+        assert run_res.stdout.contains("sandbox fake output")
+
+        let prog_res = execute_cmd(.ProgressShow, "/vp", .NoColor)
+        assert prog_res.exit_code == 0
+        assert prog_res.stdout.contains("Completed: 1")
+
+        let diff_res = execute_cmd(.Diff, "/vp", .NoColor)
+        assert diff_res.exit_code == 0
+        assert diff_res.stdout.contains("UPGRADE.md")
+
+        let del_res = execute_cmd(.NoteDelete { doc_id: "guide/effects" }, "/vp", .NoColor)
+        assert del_res.exit_code == 0
+        assert del_res.stdout.contains("Deleted note")
+    }
+}
+
+test "resolve_mode respects explicit overrides and env" {
+    provide { std.sys.Env.Test } {
+        assert resolve_mode(.ForceNoColor) is .NoColor
+        assert resolve_mode(.ForceAnsi256) is .Ansi256
+        assert resolve_mode(.ForceTrueColor) is .TrueColor
+        assert resolve_mode(.Auto) is .Ansi256
+
+        std.sys.Env.Test.set("COLORTERM", "truecolor")
+        assert resolve_mode(.Auto) is .TrueColor
+    }
+}
+
+test "banner and theme specimen in no_color emit zero escapes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.CliFake, BloodCli.CliFake, Sandbox.CliFake } {
+        let banner = execute_cmd(.Banner, "/vp", .NoColor)
+        assert banner.exit_code == 0
+        assert banner.stdout.contains("VELVET PULSE")
+        assert !has_esc(banner.stdout)
+
+        let spec = execute_cmd(.ThemeSpecimen, "/vp", .NoColor)
+        assert spec.exit_code == 0
+        assert spec.stdout.contains("[BLOOD]")
+        assert !has_esc(spec.stdout)
+    }
+}

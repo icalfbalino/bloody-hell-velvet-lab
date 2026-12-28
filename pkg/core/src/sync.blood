@@ -1,0 +1,148 @@
+namespace vp.core
+
+/// Normalizes a compiler version (e.g. `"0.0.25"` or `"v0.0.25"`) to a release tag (`"v0.0.25"`).
+pub fn version_to_tag(ver: str) -> str {
+    let t = ver.trim()
+    if t.is_empty() {
+        return ""
+    }
+    if t.starts_with("v") {
+        t
+    } else {
+        "v${t}"
+    }
+}
+
+pub fn resolve_target_ref(channel: SyncChannel, installed_ver: str) -> str {
+    match channel {
+        SyncChannel.LatestHead => "HEAD",
+        SyncChannel.ReleaseTag => {
+            let tag = version_to_tag(installed_ver)
+            if tag.is_empty() { "HEAD" } else { tag }
+        },
+    }
+}
+
+/// Counts mirrored docs without failing on missing/empty cache directories.
+priv fn count_cached_mirror_docs(cache_dir: str) -> u64 needs { std.sys.Fs } {
+    let mdir = mirror_dir(cache_dir)
+    if !(std.sys.Fs.exists(mdir) ?? false) {
+        return 0
+    }
+    let work: Vec<str> = [""]
+    let count: u64 = 0
+    while (try work.pop()).ok() is .Some(rel) {
+        let entries = if rel.is_empty() {
+            std.sys.Fs.list(mdir) ?? []
+        } else {
+            std.sys.Fs.list(std.path.join(mdir, rel)) ?? []
+        }
+        for entry in entries {
+            if entry.name == ".git" || entry.name.starts_with(".") {
+                continue
+            }
+            if entry.kind is .Symlink {
+                continue
+            }
+            let child_rel = if rel.is_empty() { entry.name.clone() } else { "${rel}/${entry.name}" }
+            if entry.kind is .Dir {
+                work.push(child_rel)
+            } else if entry.kind is .File && (entry.name.ends_with(".md") || entry.name.ends_with(".blood")) {
+                count += 1
+            }
+        }
+    }
+    count
+}
+
+/// Performs offline-first startup check comparing installed Blood version with `state.synced_ref`.
+pub fn check_startup(cache_dir: str, state: LearningState) -> StartupStatus needs { std.sys.Fs, BloodCli } {
+    let doc_count = count_cached_mirror_docs(cache_dir)
+    let ver_opt: Option<str> = try {
+        .Some(BloodCli.version()?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        ProcessFailure { .. } => .None,
+    }
+    let .Some(installed_ver) = ver_opt else {
+        return .ToolchainMissing { doc_count }
+    }
+    if installed_ver.is_empty() {
+        return .ToolchainMissing { doc_count }
+    }
+    let installed_tag = version_to_tag(installed_ver)
+    if doc_count == 0 {
+        return .EmptyCache { installed_tag }
+    }
+    let ch = state_channel(state)
+    if ch is .ReleaseTag && !state.synced_ref.is_empty() && state.synced_ref != installed_tag {
+        return .VersionDrift {
+            have_ref: state.synced_ref.clone(),
+            want_tag: installed_tag,
+            doc_count,
+        }
+    }
+    .Ready { doc_count, installed_tag }
+}
+
+/// Reads an excerpt of `UPGRADE.md` from the mirror if present.
+pub fn read_upgrade_excerpt(mirror_path: str, max_lines: u64) -> str needs { std.sys.Fs } {
+    let candidates: Vec<str> = ["UPGRADE.md", "docs/UPGRADE.md", "releases/UPGRADE.md"]
+    for rel in candidates {
+        let full = std.path.join(mirror_path, rel)
+        let text = std.sys.Fs.read_text(full) ?? ""
+        if text.is_empty() {
+            continue
+        }
+        let limit = if max_lines == 0 { 24 } else { max_lines }
+        let out = std.bytes.Bytes.new()
+        let lines = text.lines()
+        let n = if lines.len() < limit { lines.len() } else { limit }
+        for i in 0..n {
+            out.push_str(lines[i])
+            out.push_byte('\n')
+        }
+        return out.to_str() ?? ""
+    }
+    ""
+}
+
+/// Runs explicit hybrid sync against `anomalyco/blood`, computes diff, and persists `state.json`.
+pub fn sync_docs(cache_dir: str, channel: SyncChannel) -> SyncReport needs { std.sys.Fs, std.sys.Clock, Git, BloodCli } fails { std.sys.IoError, ProcessFailure } {
+    let installed_ver = BloodCli.version()?
+    let target_ref = resolve_target_ref(channel, installed_ver)
+    let spath = state_path(cache_dir)
+    let state = load_state_or_default(spath)
+    let mdir = mirror_dir(cache_dir)
+    let prev_commit = state.synced_commit.clone()
+    let has_mirror = std.sys.Fs.exists(mdir) ?? false
+    if !has_mirror {
+        Git.clone_sparse(UPSTREAM_REPO_URL, mdir, target_ref)?
+    } else {
+        if prev_commit.is_empty() {
+            prev_commit = (try Git.rev_parse_head(mdir)).ok() ?? ""
+        }
+        Git.fetch_and_checkout(mdir, target_ref)?
+    }
+    let next_commit = Git.rev_parse_head(mdir)?
+    let changed: Vec<DiffEntry> = if !prev_commit.is_empty() && prev_commit != next_commit {
+        Git.diff_name_status(mdir, prev_commit, next_commit)?
+    } else {
+        []
+    }
+    let upgrade_excerpt = read_upgrade_excerpt(mdir, 24)
+    let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
+    state.channel = channel_label(channel)
+    state.synced_ref = target_ref.clone()
+    state.synced_commit = next_commit.clone()
+    save_state(spath, state)?
+    SyncReport {
+        channel,
+        target_ref,
+        prev_commit,
+        next_commit,
+        changed,
+        upgrade_excerpt,
+        synced_at_unix: now_unix,
+    }
+}

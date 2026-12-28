@@ -1,0 +1,104 @@
+namespace vp.core
+
+priv fn run_git_fixture(dir: str, move args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, ProcessFailure } {
+    let cmd = std.sys.Command {
+        args,
+        cwd: dir.clone(),
+        timeout_ns: 30_000_000_000,
+        ..std.sys.command("git")
+    }
+    let out = std.sys.Process.run_status(cmd)?
+    let code = exit_to_i32(out.status)
+    if code != 0 {
+        fail ProcessFailure { code, message: out.stderr }
+    }
+}
+
+@tag("e2e")
+test "e2e real BloodCli.Live reads version and guide overview" {
+    provide { std.sys.Host, BloodCli.Live } {
+        let ver = BloodCli.version()?
+        assert !ver.is_empty()
+        let topics = BloodCli.guide_list()?
+        assert topics.len() > 0
+        let overview = BloodCli.guide_topic("overview")?
+        assert overview.contains("Blood")
+    }
+}
+
+@tag("e2e")
+test "e2e real Sandbox.Live runs Run, Test, Check, and WrappedRun" {
+    provide { std.sys.Host, Sandbox.Live } {
+        let run_req = build_run_request("pub fn main() -> u8 fails { std.sys.IoError } {\n    provide { std.sys.Host } {\n        std.sys.Stdio.write_out(\"vp-ok\")?\n        0\n    }\n}\n", 15_000)
+        let run_res = Sandbox.execute(run_req)?
+        assert run_res.exit_code == 0
+        assert !run_res.timed_out
+        assert run_res.stdout.contains("vp-ok")
+
+        let test_req = build_run_request("test \"sandbox pass\" {\n    let x: u64 = 2 + 2\n    assert x == 4\n}\n", 15_000)
+        let test_res = Sandbox.execute(test_req)?
+        assert test_res.exit_code == 0
+
+        let check_req = build_run_request("pub fn sq(n: u64) -> u64 { n * n }\n", 15_000)
+        let check_res = Sandbox.execute(check_req)?
+        assert check_res.exit_code == 0
+
+        let wrap_req = build_run_request("let v: u64 = 3\nassert v == 3\n", 15_000)
+        assert wrap_req.mode is .WrappedRun
+        let wrap_res = Sandbox.execute(wrap_req)?
+        assert wrap_res.exit_code == 0
+    }
+}
+
+@tag("e2e")
+test "e2e real Git.Live sparse-checkout and diff against local fixture" {
+    provide { std.sys.Host, Git.Live } {
+        let root_dir = std.r#test.TempDir.with_prefix("vp-git-e2e-")?
+        defer std.r#test.TempDir.close_quiet(move root_dir)
+        let root = root_dir.path()
+        let origin = std.path.join(root, "origin")
+        let mirror = std.path.join(root, "mirror")
+        std.sys.Fs.make_dir_all(std.path.join(origin, "docs"))?
+        std.sys.Fs.make_dir_all(std.path.join(origin, "compiler"))?
+        std.sys.Fs.make_dir_all(std.path.join(origin, "pkg/sample"))?
+
+        run_git_fixture(origin, ["init", "-b", "main"])?
+        run_git_fixture(origin, ["config", "user.name", "VP Test"])?
+        run_git_fixture(origin, ["config", "user.email", "vp@example.invalid"])?
+        run_git_fixture(origin, ["config", "uploadpack.allowfilter", "true"])?
+        run_git_fixture(origin, ["config", "uploadpack.allowanysha1inwant", "true"])?
+
+        std.sys.write_text(std.path.join(origin, "README.md"), "# Blood Fixture\n")?
+        std.sys.write_text(std.path.join(origin, "docs/intro.md"), "# Intro v1\n")?
+        std.sys.write_text(std.path.join(origin, "UPGRADE.md"), "# Upgrade\n- v1\n")?
+        std.sys.write_text(std.path.join(origin, "pkg/sample/README.md"), "# Sample\n")?
+        std.sys.write_text(std.path.join(origin, "compiler/ignored.txt"), "should not check out\n")?
+
+        run_git_fixture(origin, ["add", "."])?
+        run_git_fixture(origin, ["commit", "-m", "v1"])?
+        run_git_fixture(origin, ["tag", "v0.0.25"])?
+
+        std.sys.write_text(std.path.join(origin, "docs/intro.md"), "# Intro v2\n")?
+        std.sys.write_text(std.path.join(origin, "docs/new.md"), "# New\n")?
+        run_git_fixture(origin, ["add", "."])?
+        run_git_fixture(origin, ["commit", "-m", "v2"])?
+        run_git_fixture(origin, ["tag", "v0.0.26"])?
+
+        let origin_slash = normalize_rel_path(origin)
+        let origin_url = if origin_slash.starts_with("/") { "file://${origin_slash}" } else { "file:///${origin_slash}" }
+
+        Git.clone_sparse(origin_url, mirror, "v0.0.25")?
+        let c1 = Git.rev_parse_head(mirror)?
+        assert !c1.is_empty()
+        assert std.sys.Fs.exists(std.path.join(mirror, "docs/intro.md"))?
+        assert std.sys.Fs.exists(std.path.join(mirror, "pkg/sample/README.md"))?
+        assert !(std.sys.Fs.exists(std.path.join(mirror, "compiler/ignored.txt")) ?? false)
+
+        Git.fetch_and_checkout(mirror, "v0.0.26")?
+        let c2 = Git.rev_parse_head(mirror)?
+        assert c2 != c1
+        let diffs = Git.diff_name_status(mirror, c1, c2)?
+        assert diffs.len() == 2
+        assert std.sys.Fs.exists(std.path.join(mirror, "docs/new.md"))?
+    }
+}

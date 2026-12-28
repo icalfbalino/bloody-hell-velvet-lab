@@ -1,0 +1,689 @@
+namespace vp.cli
+
+@derive(Copy, Eq)
+priv enum ColorOverride {
+    Auto
+    ForceTrueColor
+    ForceAnsi256
+    ForceNoColor
+}
+
+@derive(Copy, Eq)
+priv enum ListSourceFilter {
+    All
+    Guide
+    Repo
+    Map
+}
+
+@derive(Eq)
+priv enum Command {
+    Banner
+    ThemeSpecimen
+    Sync { channel: vp.core.SyncChannel }
+    List { source: ListSourceFilter, bookmarked_only: bool, unread_only: bool }
+    Read { doc_id: str, raw: bool }
+    Search { query: str, limit: u64 }
+    Diff
+    Run { target: str, block_index: u64, timeout_ms: u64 }
+    Bookmark { doc_id: str }
+    ProgressShow
+    ProgressToggle { doc_id: str }
+    NoteShow { doc_id: str }
+    NoteSet { doc_id: str, body: str }
+    NoteDelete { doc_id: str }
+    UsageError { message: str }
+}
+
+@derive(Eq)
+priv struct CliOptions {
+    command: Command
+    color: ColorOverride
+    cache_dir_override: str
+}
+
+priv struct CliOutput {
+    exit_code: u8
+    stdout: str
+    stderr: str
+}
+
+priv fn ok_out(stdout: str) -> CliOutput {
+    CliOutput { exit_code: 0, stdout: stdout.clone(), stderr: "" }
+}
+
+priv fn err_out(code: u8, stderr: str) -> CliOutput {
+    CliOutput { exit_code: code, stdout: "", stderr: stderr.clone() }
+}
+
+priv fn parse_args(args: Vec<str>) -> CliOptions {
+    let color: ColorOverride = .Auto
+    let cache_dir_override: str = ""
+    let pos: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--no-color" {
+            color = .ForceNoColor
+            i += 1
+        } else if arg == "--ansi256" {
+            color = .ForceAnsi256
+            i += 1
+        } else if arg == "--truecolor" {
+            color = .ForceTrueColor
+            i += 1
+        } else if arg == "--cache-dir" {
+            if i + 1 >= args.len() {
+                return CliOptions {
+                    command: .UsageError { message: "--cache-dir requires a path" },
+                    color,
+                    cache_dir_override,
+                }
+            }
+            cache_dir_override = args[i + 1].clone()
+            i += 2
+        } else {
+            pos.push(arg.clone())
+            i += 1
+        }
+    }
+
+    if pos.len() == 0 {
+        return CliOptions { command: .Banner, color, cache_dir_override }
+    }
+
+    let verb = pos[0]
+    let command: Command = if verb == "help" || verb == "--help" || verb == "-h" {
+        .Banner
+    } else if verb == "theme" {
+        .ThemeSpecimen
+    } else if verb == "sync" {
+        let ch: vp.core.SyncChannel = .ReleaseTag
+        for j in 1..pos.len() {
+            if pos[j] == "--latest" {
+                ch = .LatestHead
+            } else if pos[j] == "--release" {
+                ch = .ReleaseTag
+            } else {
+                return CliOptions {
+                    command: .UsageError { message: "unknown sync flag: ${pos[j]}" },
+                    color,
+                    cache_dir_override,
+                }
+            }
+        }
+        .Sync { channel: ch }
+    } else if verb == "list" {
+        let src: ListSourceFilter = .All
+        let bookmarked_only = false
+        let unread_only = false
+        let j: u64 = 1
+        while j < pos.len() {
+            let tok = pos[j]
+            if tok == "--source" {
+                if j + 1 >= pos.len() {
+                    return CliOptions {
+                        command: .UsageError { message: "--source requires guide|repo|map" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                let val = pos[j + 1]
+                if val == "guide" {
+                    src = .Guide
+                } else if val == "repo" {
+                    src = .Repo
+                } else if val == "map" {
+                    src = .Map
+                } else {
+                    return CliOptions {
+                        command: .UsageError { message: "invalid --source value: ${val}" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                j += 2
+            } else if tok == "--bookmarked" {
+                bookmarked_only = true
+                j += 1
+            } else if tok == "--unread" {
+                unread_only = true
+                j += 1
+            } else {
+                return CliOptions {
+                    command: .UsageError { message: "unknown list flag: ${tok}" },
+                    color,
+                    cache_dir_override,
+                }
+            }
+        }
+        .List { source: src, bookmarked_only, unread_only }
+    } else if verb == "read" {
+        let doc_id: str = ""
+        let raw = false
+        for j in 1..pos.len() {
+            let tok = pos[j]
+            if tok == "--raw" {
+                raw = true
+            } else if doc_id.is_empty() {
+                doc_id = tok.clone()
+            } else {
+                return CliOptions {
+                    command: .UsageError { message: "unexpected read argument: ${tok}" },
+                    color,
+                    cache_dir_override,
+                }
+            }
+        }
+        if doc_id.is_empty() {
+            .UsageError { message: "usage: read <doc_id> [--raw]" }
+        } else {
+            .Read { doc_id, raw }
+        }
+    } else if verb == "search" {
+        let query: str = ""
+        let limit: u64 = 15
+        let j: u64 = 1
+        while j < pos.len() {
+            let tok = pos[j]
+            if tok == "--limit" {
+                if j + 1 >= pos.len() {
+                    return CliOptions {
+                        command: .UsageError { message: "--limit requires a number" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                let parsed = (try std.num.parse_u64(pos[j + 1])).ok()
+                let .Some(n) = parsed else {
+                    return CliOptions {
+                        command: .UsageError { message: "invalid --limit: ${pos[j + 1]}" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                limit = n
+                j += 2
+            } else if query.is_empty() {
+                query = tok.clone()
+                j += 1
+            } else {
+                query.push(" ")
+                query.push(tok)
+                j += 1
+            }
+        }
+        if query.is_empty() {
+            .UsageError { message: "usage: search <query> [--limit N]" }
+        } else {
+            .Search { query, limit }
+        }
+    } else if verb == "diff" {
+        .Diff
+    } else if verb == "run" {
+        let target: str = ""
+        let block_index: u64 = 0
+        let timeout_ms: u64 = vp.core.DEFAULT_TIMEOUT_MS
+        let j: u64 = 1
+        while j < pos.len() {
+            let tok = pos[j]
+            if tok == "--block" {
+                if j + 1 >= pos.len() {
+                    return CliOptions {
+                        command: .UsageError { message: "--block requires an index" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                let .Some(n) = (try std.num.parse_u64(pos[j + 1])).ok() else {
+                    return CliOptions {
+                        command: .UsageError { message: "invalid --block: ${pos[j + 1]}" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                block_index = n
+                j += 2
+            } else if tok == "--timeout-ms" {
+                if j + 1 >= pos.len() {
+                    return CliOptions {
+                        command: .UsageError { message: "--timeout-ms requires milliseconds" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                let .Some(n) = (try std.num.parse_u64(pos[j + 1])).ok() else {
+                    return CliOptions {
+                        command: .UsageError { message: "invalid --timeout-ms: ${pos[j + 1]}" },
+                        color,
+                        cache_dir_override,
+                    }
+                }
+                timeout_ms = n
+                j += 2
+            } else if target.is_empty() {
+                target = tok.clone()
+                j += 1
+            } else {
+                return CliOptions {
+                    command: .UsageError { message: "unexpected run argument: ${tok}" },
+                    color,
+                    cache_dir_override,
+                }
+            }
+        }
+        if target.is_empty() {
+            .UsageError { message: "usage: run <doc_id_or_path> [--block N] [--timeout-ms N]" }
+        } else {
+            .Run { target, block_index, timeout_ms }
+        }
+    } else if verb == "bookmark" {
+        if pos.len() < 2 {
+            .UsageError { message: "usage: bookmark <doc_id>" }
+        } else {
+            .Bookmark { doc_id: pos[1].clone() }
+        }
+    } else if verb == "progress" {
+        if pos.len() == 1 {
+            .ProgressShow
+        } else if pos.len() >= 3 && pos[1] == "done" {
+            .ProgressToggle { doc_id: pos[2].clone() }
+        } else {
+            .UsageError { message: "usage: progress [done <doc_id>]" }
+        }
+    } else if verb == "note" {
+        if pos.len() < 2 {
+            .UsageError { message: "usage: note <doc_id> [set <text> | delete]" }
+        } else if pos.len() == 2 {
+            .NoteShow { doc_id: pos[1].clone() }
+        } else if pos[2] == "delete" {
+            .NoteDelete { doc_id: pos[1].clone() }
+        } else if pos[2] == "set" && pos.len() >= 4 {
+            let body: str = ""
+            for j in 3..pos.len() {
+                if j > 3 {
+                    body.push(" ")
+                }
+                body.push(pos[j])
+            }
+            .NoteSet { doc_id: pos[1].clone(), body }
+        } else {
+            .UsageError { message: "usage: note <doc_id> [set <text> | delete]" }
+        }
+    } else {
+        .UsageError { message: "unknown command: ${verb} (try: help, theme, sync, list, read, search, diff, run, bookmark, progress, note)" }
+    }
+
+    CliOptions { command, color, cache_dir_override }
+}
+
+priv fn resolve_mode(ov: ColorOverride) -> vp.theme.ColorMode needs { std.sys.Env } {
+    match ov {
+        ColorOverride.Auto => vp.theme.detect_mode(false),
+        ColorOverride.ForceTrueColor => .TrueColor,
+        ColorOverride.ForceAnsi256 => .Ansi256,
+        ColorOverride.ForceNoColor => .NoColor,
+    }
+}
+
+priv fn startup_pill(status: vp.core.StartupStatus, mode: vp.theme.ColorMode) -> str {
+    match status {
+        vp.core.StartupStatus.Ready { installed_tag, .. } => vp.theme.badge_muted("READY ${installed_tag}", mode),
+        vp.core.StartupStatus.EmptyCache { installed_tag } => vp.theme.callout_warn("SYNC REQUIRED (${installed_tag})", mode),
+        vp.core.StartupStatus.VersionDrift { have_ref, want_tag, .. } => vp.theme.callout_warn("DRIFT ${have_ref} -> ${want_tag}", mode),
+        vp.core.StartupStatus.ToolchainMissing { .. } => vp.theme.callout_warn("BLOOD CLI MISSING", mode),
+    }
+}
+
+priv fn render_banner(cache_dir: str, mode: vp.theme.ColorMode) -> str needs { std.sys.Fs, vp.core.BloodCli } {
+    let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
+    let status = vp.core.check_startup(cache_dir, state)
+    let catalog = vp.core.build_catalog(cache_dir)
+    let counts = vp.core.progress_counts(state, catalog)
+    let stamp = vp.theme.stamp("VELVET PULSE", mode)
+    let title = vp.theme.heading(vp.core.app_banner(), mode)
+    let ch_badge = vp.theme.badge_muted(vp.core.channel_label(vp.core.state_channel(state)), mode)
+    let pill = startup_pill(status, mode)
+    let divider = vp.theme.rule(60, mode)
+    let bar = vp.theme.progress_bar(counts.0, counts.1, 24, mode)
+    let cmds = "Commands:\n  sync [--latest|--release]              Sync anomalyco/blood mirror\n  list [--source guide|repo|map]         List indexed docs\n  read <doc_id> [--raw]                  Render doc and runnable blocks\n  search <query> [--limit N]             Instant fuzzy search\n  diff                                   Show sync state & UPGRADE.md\n  run <doc_id|path> [--block N]          Run snippet in TempDir sandbox\n  bookmark <doc_id>                      Toggle bookmark\n  progress [done <doc_id>]               Show or toggle progress\n  note <doc_id> [set <text> | delete]    Read or edit personal note\n  theme                                  Preview blood-lang.org theme\n\nFlags: --no-color  --ansi256  --truecolor  --cache-dir <path>\n"
+    "${stamp}  ${ch_badge}  ${pill}\n${title}\n${divider}\nProgress: ${bar}\n${divider}\n${cmds}"
+}
+
+priv fn matches_source_filter(src: vp.core.DocSource, filter: ListSourceFilter) -> bool {
+    match filter {
+        ListSourceFilter.All => true,
+        ListSourceFilter.Guide => src is .LocalGuide,
+        ListSourceFilter.Repo => src is .RepoMirror,
+        ListSourceFilter.Map => src is .LocalMap,
+    }
+}
+
+priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> CliOutput needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    match cmd {
+        Command.UsageError { message } => err_out(2, "${vp.theme.callout_warn(message, mode)}\n"),
+        Command.ThemeSpecimen => ok_out(vp.theme.specimen(mode)),
+        Command.Banner => ok_out(render_banner(cache_dir, mode)),
+        Command.Sync { channel } => {
+            try {
+                let report = vp.core.sync_docs(cache_dir, channel)?
+                let b = std.bytes.Bytes.new()
+                b.push_str(vp.theme.stamp("SYNCED", mode))
+                b.push_str("  ")
+                b.push_str(vp.theme.badge_muted(report.target_ref, mode))
+                b.push_str("  ")
+                b.push_str(vp.theme.badge_muted(vp.core.channel_label(report.channel), mode))
+                b.push_byte('\n')
+                b.push_str("Commit: ${report.prev_commit} -> ${report.next_commit}\n")
+                b.push_str(vp.theme.rule(60, mode))
+                b.push_byte('\n')
+                if report.changed.len() == 0 {
+                    b.push_str("No changed files since previous sync.\n")
+                } else {
+                    for diff in report.changed {
+                        let tag = vp.core.diff_status_label(diff.status)
+                        let line = "${tag}  ${diff.path}"
+                        let styled = match diff.status {
+                            vp.core.DiffStatus.Added => vp.theme.syntax_span(.DiffAdd, line, mode),
+                            vp.core.DiffStatus.Deleted => vp.theme.syntax_span(.DiffRemove, line, mode),
+                            _ => vp.theme.paint_fg(line, vp.theme.role_rgb(.TextBody), mode),
+                        }
+                        b.push_str(styled)
+                        b.push_byte('\n')
+                    }
+                }
+                if !report.upgrade_excerpt.is_empty() {
+                    b.push_str(vp.theme.rule(60, mode))
+                    b.push_byte('\n')
+                    b.push_str(vp.theme.heading("UPGRADE.md EXCERPT", mode))
+                    b.push_byte('\n')
+                    b.push_str(report.upgrade_excerpt)
+                }
+                ok_out(b.to_str() ?? "")
+            } catch {
+                vp.core.ProcessFailure { code, message } => err_out(1, "${vp.theme.callout_warn("sync failed (${code}): ${message}", mode)}\n"),
+                std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("sync io error at ${path}", mode)}\n"),
+            }
+        },
+        Command.List { source, bookmarked_only, unread_only } => {
+            let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
+            let catalog = vp.core.build_catalog(cache_dir)
+            let b = std.bytes.Bytes.new()
+            let shown: u64 = 0
+            for entry in catalog {
+                if !matches_source_filter(entry.source, source) {
+                    continue
+                }
+                let bm = vp.core.is_bookmarked(state, entry.id)
+                let done = vp.core.is_completed(state, entry.id)
+                if bookmarked_only && !bm {
+                    continue
+                }
+                if unread_only && done {
+                    continue
+                }
+                let mark = if done { "[x]" } else { "[ ]" }
+                let star = if bm { "*" } else { " " }
+                let badge = vp.theme.badge_muted(vp.core.category_label(entry.category), mode)
+                b.push_str("${mark}${star} ${entry.id}  ${badge}  ${entry.title}\n")
+                shown += 1
+            }
+            let counts = vp.core.progress_counts(state, catalog)
+            b.push_str(vp.theme.rule(60, mode))
+            b.push_byte('\n')
+            b.push_str("Shown: ${shown}  Progress: ${vp.theme.progress_bar(counts.0, counts.1, 20, mode)}\n")
+            ok_out(b.to_str() ?? "")
+        },
+        Command.Read { doc_id, raw } => {
+            let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
+            let catalog = vp.core.build_catalog(cache_dir)
+            let .Some(entry) = vp.core.find_entry(catalog, doc_id) else {
+                return err_out(1, "${vp.theme.callout_warn("doc not found: ${doc_id}", mode)}\n")
+            }
+            try {
+                let doc = vp.core.read_document(cache_dir, entry)?
+                let b = std.bytes.Bytes.new()
+                b.push_str(vp.theme.stamp(vp.core.source_label(doc.entry.source), mode))
+                b.push_str("  ")
+                b.push_str(vp.theme.heading(doc.entry.title, mode))
+                if vp.core.is_bookmarked(state, doc.entry.id) {
+                    b.push_str("  ")
+                    b.push_str(vp.theme.badge_muted("BOOKMARKED", mode))
+                }
+                if vp.core.is_completed(state, doc.entry.id) {
+                    b.push_str("  ")
+                    b.push_str(vp.theme.badge_muted("DONE", mode))
+                }
+                b.push_byte('\n')
+                b.push_str(vp.theme.rule(60, mode))
+                b.push_byte('\n')
+                let rendered = if raw || (mode is .NoColor) {
+                    vp.core.render_markdown_plain(doc.markdown)
+                } else {
+                    vp.core.render_markdown_ansi(doc.markdown, 88)
+                }
+                b.push_str(rendered)
+                if !rendered.ends_with("\n") {
+                    b.push_byte('\n')
+                }
+                if doc.code_blocks.len() > 0 {
+                    b.push_str(vp.theme.rule(60, mode))
+                    b.push_byte('\n')
+                    b.push_str("Code blocks (${doc.code_blocks.len()}):\n")
+                    for cb in doc.code_blocks {
+                        let kind_tag = vp.core.snippet_kind_label(cb.kind)
+                        b.push_str("  #${cb.index}  [${cb.lang}]  mode=${kind_tag}  (line ${cb.start_line})\n")
+                    }
+                }
+                if vp.core.get_note(state, doc.entry.id) is .Some(note_body) {
+                    b.push_str(vp.theme.rule(60, mode))
+                    b.push_byte('\n')
+                    b.push_str(vp.theme.heading("NOTE", mode))
+                    b.push_byte('\n')
+                    b.push_str(note_body)
+                    b.push_byte('\n')
+                }
+                ok_out(b.to_str() ?? "")
+            } catch {
+                vp.core.ProcessFailure { code, message } => err_out(1, "${vp.theme.callout_warn("read failed (${code}): ${message}", mode)}\n"),
+                std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("read io error at ${path}", mode)}\n"),
+                std.Malformed { .. } => err_out(1, "${vp.theme.callout_warn("invalid utf-8 in document", mode)}\n"),
+            }
+        },
+        Command.Search { query, limit } => {
+            let catalog = vp.core.build_catalog(cache_dir)
+            let hits = vp.core.search_catalog(catalog, query, limit)
+            let b = std.bytes.Bytes.new()
+            if hits.len() == 0 {
+                b.push_str("No matches for '${query}'.\n")
+            } else {
+                for hit in hits {
+                    let score_badge = vp.theme.badge_muted("${hit.score}", mode)
+                    b.push_str("${score_badge}  ${hit.doc_id}  [${hit.match_field}]  ${hit.title}\n")
+                }
+            }
+            ok_out(b.to_str() ?? "")
+        },
+        Command.Diff => {
+            let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
+            let status = vp.core.check_startup(cache_dir, state)
+            let excerpt = vp.core.read_upgrade_excerpt(vp.core.mirror_dir(cache_dir), 30)
+            let b = std.bytes.Bytes.new()
+            b.push_str(vp.theme.heading("SYNC STATUS", mode))
+            b.push_str("  ")
+            b.push_str(startup_pill(status, mode))
+            b.push_byte('\n')
+            b.push_str("Channel: ${state.channel}\n")
+            b.push_str("Ref:     ${state.synced_ref}\n")
+            b.push_str("Commit:  ${state.synced_commit}\n")
+            if !excerpt.is_empty() {
+                b.push_str(vp.theme.rule(60, mode))
+                b.push_byte('\n')
+                b.push_str(vp.theme.heading("UPGRADE.md", mode))
+                b.push_byte('\n')
+                b.push_str(excerpt)
+            }
+            ok_out(b.to_str() ?? "")
+        },
+        Command.Run { target, block_index, timeout_ms } => {
+            let req_opt: Option<vp.core.RunRequest> = if std.sys.Fs.exists(target) ?? false {
+                let raw = (try std.sys.Fs.read_text(target)).ok()
+                match raw {
+                    .Some(code) => .Some(vp.core.build_run_request(code, timeout_ms)),
+                    .None => .None,
+                }
+            } else {
+                let catalog = vp.core.build_catalog(cache_dir)
+                match vp.core.find_entry(catalog, target) {
+                    .None => .None,
+                    .Some(entry) => {
+                        let doc_opt: Option<vp.core.DocDocument> = try {
+                            .Some(vp.core.read_document(cache_dir, entry)?)
+                        } catch {
+                            vp.core.ProcessFailure { .. } => .None,
+                            std.sys.IoError { .. } => .None,
+                            std.Malformed { .. } => .None,
+                        }
+                        match doc_opt {
+                            .None => .None,
+                            .Some(doc) => {
+                                if block_index < doc.code_blocks.len() {
+                                    .Some(vp.core.build_run_request(doc.code_blocks[block_index].source, timeout_ms))
+                                } else {
+                                    return err_out(1, "${vp.theme.callout_warn("block #${block_index} out of range (found ${doc.code_blocks.len()})", mode)}\n")
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+            let .Some(req) = req_opt else {
+                return err_out(1, "${vp.theme.callout_warn("run target not found or unreadable: ${target}", mode)}\n")
+            }
+            try {
+                let res = vp.core.Sandbox.execute(req)?
+                let b = std.bytes.Bytes.new()
+                b.push_str(vp.theme.stamp(vp.core.run_mode_label(res.mode), mode))
+                b.push_str("  exit=${res.exit_code}  ${res.duration_ms}ms")
+                if res.timed_out {
+                    b.push_str("  ")
+                    b.push_str(vp.theme.callout_warn("TIMEOUT", mode))
+                }
+                b.push_byte('\n')
+                if !req.wrapped_preview.is_empty() {
+                    b.push_str(vp.theme.rule(60, mode))
+                    b.push_byte('\n')
+                    b.push_str(vp.theme.heading("WRAPPED PREVIEW", mode))
+                    b.push_byte('\n')
+                    b.push_str(req.wrapped_preview)
+                }
+                if !res.stdout.is_empty() {
+                    b.push_str(vp.theme.rule(60, mode))
+                    b.push_byte('\n')
+                    b.push_str(res.stdout)
+                    if !res.stdout.ends_with("\n") {
+                        b.push_byte('\n')
+                    }
+                }
+                if !res.stderr.is_empty() {
+                    b.push_str(vp.theme.rule(60, mode))
+                    b.push_byte('\n')
+                    b.push_str(res.stderr)
+                    if !res.stderr.ends_with("\n") {
+                        b.push_byte('\n')
+                    }
+                }
+                let exit_u8: u8 = if res.exit_code == 0 && !res.timed_out { 0 } else { 1 }
+                CliOutput { exit_code: exit_u8, stdout: b.to_str() ?? "", stderr: "" }
+            } catch {
+                vp.core.ProcessFailure { code, message } => err_out(1, "${vp.theme.callout_warn("runner failed (${code}): ${message}", mode)}\n"),
+                std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("runner io error at ${path}", mode)}\n"),
+            }
+        },
+        Command.Bookmark { doc_id } => {
+            let spath = vp.core.state_path(cache_dir)
+            let state = vp.core.load_state_or_default(spath)
+            let active = vp.core.toggle_bookmark(mut state, doc_id)
+            try {
+                vp.core.save_state(spath, state)?
+                let label = if active { "bookmarked" } else { "unbookmarked" }
+                ok_out("${doc_id}: ${label}\n")
+            } catch {
+                std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("failed to save state at ${path}", mode)}\n"),
+            }
+        },
+        Command.ProgressShow => {
+            let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
+            let catalog = vp.core.build_catalog(cache_dir)
+            let counts = vp.core.progress_counts(state, catalog)
+            let bar = vp.theme.progress_bar(counts.0, counts.1, 24, mode)
+            ok_out("Progress: ${bar}\nCompleted: ${state.completed_ids.len()}  Bookmarks: ${state.bookmarks.len()}  Notes: ${state.notes.len()}\n")
+        },
+        Command.ProgressToggle { doc_id } => {
+            let spath = vp.core.state_path(cache_dir)
+            let state = vp.core.load_state_or_default(spath)
+            let done = vp.core.toggle_completed(mut state, doc_id)
+            try {
+                vp.core.save_state(spath, state)?
+                let label = if done { "completed" } else { "unread" }
+                ok_out("${doc_id}: ${label}\n")
+            } catch {
+                std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("failed to save state at ${path}", mode)}\n"),
+            }
+        },
+        Command.NoteShow { doc_id } => {
+            let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
+            match vp.core.get_note(state, doc_id) {
+                .Some(body) => ok_out("${body}\n"),
+                .None => ok_out("No note for ${doc_id}.\n"),
+            }
+        },
+        Command.NoteSet { doc_id, body } => {
+            let spath = vp.core.state_path(cache_dir)
+            let state = vp.core.load_state_or_default(spath)
+            let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
+            vp.core.upsert_note(mut state, doc_id, body, now_unix)
+            try {
+                vp.core.save_state(spath, state)?
+                ok_out("Saved note for ${doc_id}.\n")
+            } catch {
+                std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("failed to save state at ${path}", mode)}\n"),
+            }
+        },
+        Command.NoteDelete { doc_id } => {
+            let spath = vp.core.state_path(cache_dir)
+            let state = vp.core.load_state_or_default(spath)
+            let removed = vp.core.delete_note(mut state, doc_id)
+            try {
+                vp.core.save_state(spath, state)?
+                if removed {
+                    ok_out("Deleted note for ${doc_id}.\n")
+                } else {
+                    ok_out("No note to delete for ${doc_id}.\n")
+                }
+            } catch {
+                std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("failed to save state at ${path}", mode)}\n"),
+            }
+        },
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, vp.core.Git.Live, vp.core.BloodCli.Live, vp.core.Sandbox.Live } {
+        let opts = parse_args(std.os.args())
+        let mode = resolve_mode(opts.color)
+        let cache_dir = if opts.cache_dir_override.is_empty() {
+            vp.core.cache_root()
+        } else {
+            opts.cache_dir_override.clone()
+        }
+        let res = execute_cmd(opts.command, cache_dir, mode)
+        if !res.stdout.is_empty() {
+            std.sys.Stdio.write_out(res.stdout)?
+        }
+        if !res.stderr.is_empty() {
+            std.sys.Stdio.eprintln(res.stderr)
+        }
+        res.exit_code
+    }
+}

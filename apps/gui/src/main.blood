@@ -1,0 +1,12 @@
+namespace vp.gui
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let mode = vp.theme.detect_mode(false)
+        let stamp = vp.theme.stamp("GUI", mode)
+        let title = vp.theme.heading(vp.core.app_banner(), mode)
+        let msg = "${stamp}  ${title}\nGUI shell ready (Phase 4 will integrate pkg/ui and ui.app on Windows).\n"
+        std.sys.Stdio.write_out(msg)?
+        0
+    }
+}

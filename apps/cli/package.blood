@@ -1,0 +1,9 @@
+Package {
+    name: "vp.cli"
+    version: "0.1.0"
+    entry: "vp.cli.main"
+    deps: [
+        Dep { name: "vp.core" }
+        Dep { name: "vp.theme" }
+    ]
+}

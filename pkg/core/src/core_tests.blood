@@ -1,0 +1,263 @@
+namespace vp.core
+
+priv layer Git.MemoryInit: Git needs { std.sys.Fs } {
+    fn clone_sparse(_repo_url: str, dest: str, _ref_name: str) fails { std.sys.IoError, ProcessFailure } {
+        std.sys.Fs.make_dir_all(std.path.join(dest, "docs"))?
+        std.sys.Fs.make_dir_all(std.path.join(dest, "examples"))?
+        std.sys.write_text(std.path.join(dest, "README.md"), "# Blood\n")?
+        std.sys.write_text(std.path.join(dest, "docs/targets.md"), "# Targets\n\n## Windows\n")?
+        std.sys.write_text(std.path.join(dest, "examples/hello.blood"), "pub fn main() -> u8 { 0 }\n")?
+        std.sys.write_text(std.path.join(dest, "UPGRADE.md"), "# Upgrade\n- Use plain let\n- No trailing semicolons\n")?
+    }
+    fn fetch_and_checkout(_dir: str, _ref_name: str) fails { std.sys.IoError, ProcessFailure } {}
+    fn rev_parse_head(_dir: str) -> str fails { std.sys.IoError, ProcessFailure } { "aaa111" }
+    fn diff_name_status(_dir: str, _prev: str, _next: str) -> Vec<DiffEntry> fails { std.sys.IoError, ProcessFailure } { [] }
+}
+
+priv layer Git.MemoryUpdate: Git {
+    fn clone_sparse(_repo_url: str, _dest: str, _ref_name: str) fails { std.sys.IoError, ProcessFailure } {}
+    fn fetch_and_checkout(_dir: str, _ref_name: str) fails { std.sys.IoError, ProcessFailure } {}
+    fn rev_parse_head(_dir: str) -> str fails { std.sys.IoError, ProcessFailure } { "bbb222" }
+    fn diff_name_status(_dir: str, _prev: str, _next: str) -> Vec<DiffEntry> fails { std.sys.IoError, ProcessFailure } {
+        [
+            DiffEntry { status: .Modified, path: "docs/targets.md", doc_id: "repo/docs/targets.md" },
+            DiffEntry { status: .Added, path: "docs/new.md", doc_id: "repo/docs/new.md" },
+        ]
+    }
+}
+
+priv layer BloodCli.Fake: BloodCli {
+    fn version() -> str fails { std.sys.IoError, ProcessFailure } { "0.0.25" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, ProcessFailure } { ["overview", "effects"] }
+    fn guide_topic(topic: str) -> str fails { std.sys.IoError, ProcessFailure } {
+        "# Guide ${topic}\n\n```blood\ntest \"demo\" { assert true }\n```\n"
+    }
+    fn map_sigs(target: str) -> str fails { std.sys.IoError, ProcessFailure } {
+        "pub fn ${target}demo() -> u64"
+    }
+}
+
+priv layer BloodCli.FakeDrift: BloodCli {
+    fn version() -> str fails { std.sys.IoError, ProcessFailure } { "0.0.26" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, ProcessFailure } { [] }
+    fn guide_topic(_topic: str) -> str fails { std.sys.IoError, ProcessFailure } { "" }
+    fn map_sigs(_target: str) -> str fails { std.sys.IoError, ProcessFailure } { "" }
+}
+
+priv layer BloodCli.FakeMissing: BloodCli {
+    fn version() -> str fails { std.sys.IoError, ProcessFailure } {
+        fail ProcessFailure { code: 127, message: "blood not found" }
+    }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, ProcessFailure } { [] }
+    fn guide_topic(_topic: str) -> str fails { std.sys.IoError, ProcessFailure } { "" }
+    fn map_sigs(_target: str) -> str fails { std.sys.IoError, ProcessFailure } { "" }
+}
+
+test "learning state json round-trip" {
+    let state = LearningState {
+        schema_version: 1,
+        channel: "release-tag",
+        synced_ref: "v0.0.25",
+        synced_commit: "abc123",
+        bookmarks: ["guide/overview", "repo/docs/targets.md"],
+        completed_ids: ["guide/overview"],
+        notes: [
+            NoteEntry {
+                doc_id: "guide/overview",
+                body: "Reviewed ownership and typed effects.",
+                updated_at_unix: 100,
+            },
+        ],
+    }
+    let encoded = std.json.encode(state)
+    let decoded = std.json.decode<LearningState>(encoded)?
+    assert decoded == state
+}
+
+test "save and load state in MemFs" {
+    provide { std.sys.MemFs } {
+        let state = LearningState {
+            schema_version: 1,
+            channel: "release-tag",
+            synced_ref: "v0.0.25",
+            synced_commit: "def456",
+            bookmarks: ["guide/effects"],
+            completed_ids: ["guide/overview", "guide/effects"],
+            notes: [
+                NoteEntry {
+                    doc_id: "guide/effects",
+                    body: "MemFs replaces Fs cleanly in tests.",
+                    updated_at_unix: 42,
+                },
+            ],
+        }
+        save_state("/cache/state.json", state)?
+        let loaded = load_state("/cache/state.json")?
+        assert loaded == state
+        assert loaded.synced_ref == "v0.0.25"
+        assert loaded.bookmarks.len() == 1
+        assert loaded.completed_ids.len() == 2
+        assert loaded.notes.len() == 1
+    }
+}
+
+test "channel labels and parsing" {
+    assert channel_label(.ReleaseTag) == "release-tag"
+    assert channel_label(.LatestHead) == "latest-head"
+    assert parse_channel("release") is .Some(.ReleaseTag)
+    assert parse_channel("latest-head") is .Some(.LatestHead)
+    assert parse_channel("unknown") is .None
+}
+
+test "learning state helpers enforce uniqueness and note rules" {
+    let state = default_state("v0.0.25")
+    assert toggle_bookmark(mut state, "guide/overview")
+    assert is_bookmarked(state, "guide/overview")
+    assert !toggle_bookmark(mut state, "guide/overview")
+    assert state.bookmarks.len() == 0
+
+    assert toggle_completed(mut state, "guide/effects")
+    assert is_completed(state, "guide/effects")
+    assert state.completed_ids.len() == 1
+
+    upsert_note(mut state, "guide/effects", "  first note  ", 10)
+    assert (get_note(state, "guide/effects") ?? "") == "first note"
+    upsert_note(mut state, "guide/effects", "updated note", 20)
+    assert state.notes.len() == 1
+    assert (get_note(state, "guide/effects") ?? "") == "updated note"
+    upsert_note(mut state, "guide/effects", "   ", 30)
+    assert get_note(state, "guide/effects") is .None
+    assert state.notes.len() == 0
+
+    let entries: Vec<DocEntry> = [
+        DocEntry { id: "guide/effects", title: "Effects", path: "effects", category: .Guide, source: .LocalGuide },
+        DocEntry { id: "guide/overview", title: "Overview", path: "overview", category: .GettingStarted, source: .LocalGuide },
+    ]
+    let counts = progress_counts(state, entries)
+    assert counts.0 == 1
+    assert counts.1 == 2
+}
+
+test "pure parsers handle blood version, guide list, and git diff" {
+    assert parse_blood_version("blood 0.0.25 (#02fef4fd, store vintage #e480e909)") == "0.0.25"
+    assert parse_blood_version("") == ""
+    assert version_to_tag("0.0.25") == "v0.0.25"
+    assert version_to_tag("v0.0.25") == "v0.0.25"
+    assert resolve_target_ref(.LatestHead, "0.0.25") == "HEAD"
+
+    let list_raw = "Blood guide topics:\n  overview      Default overview\n  effects       needs/fails/provide\n  std           Compact card\n"
+    let topics = parse_guide_list(list_raw)
+    assert topics.len() == 3
+    assert topics[0] == "overview"
+    assert topics[1] == "effects"
+    assert topics[2] == "std"
+
+    let diff_raw = "A\tdocs/new.md\nM\tdocs\\targets.md\nD\told.md\nR100\told/a.md\tnew/b.md\n"
+    let diffs = parse_diff_name_status(diff_raw)
+    assert diffs.len() == 4
+    assert diffs[0].status is .Added
+    assert diffs[1].path == "docs/targets.md"
+    assert diffs[2].status is .Deleted
+    assert diffs[3].status is .Renamed
+    assert diffs[3].path == "new/b.md"
+}
+
+test "markdown heading extraction, code blocks, classification, and ansi render" {
+    let md_src = "# Title\n\n```blood\n# not a heading\nlet x = 1\n```\n\n## Effects Guide\n\n~~~blood\npub fn main() -> u8 { 0 }\n~~~\n\n```blood\ntest \"ok\" { assert true }\n"
+    let headings = extract_headings(md_src)
+    assert headings.len() == 2
+    assert headings[0].text == "Title"
+    assert headings[0].anchor == "title"
+    assert headings[1].level == 2
+    assert headings[1].anchor == "effects-guide"
+
+    let blocks = extract_code_blocks(md_src)
+    assert blocks.len() == 3
+    assert blocks[0].kind is .Fragment
+    assert blocks[1].kind is .ProgramMain
+    assert blocks[2].kind is .TestSuite
+
+    let decl_req = build_run_request("pub fn add(a: u64, b: u64) -> u64 { a + b }", 0)
+    assert decl_req.mode is .Check
+    assert decl_req.timeout_ms == DEFAULT_TIMEOUT_MS
+
+    let frag_req = build_run_request("let x: u64 = 1\nassert x == 1", 5_000)
+    assert frag_req.mode is .WrappedRun
+    assert frag_req.wrapped_preview.contains("pub fn main() -> u8")
+    assert frag_req.timeout_ms == 5_000
+
+    let ansi_out = render_markdown_ansi("# Velvet Pulse\n\n**Ready**", 80)
+    assert ansi_out.contains("Velvet Pulse")
+    assert ansi_out.contains("Ready")
+}
+
+test "check_startup reports empty, ready, drift, and missing toolchain" {
+    provide { std.sys.MemFs, BloodCli.Fake } {
+        let st = check_startup("/cache", default_state(""))
+        assert st is .EmptyCache { .. }
+    }
+    provide { std.sys.MemFs, BloodCli.FakeMissing } {
+        let st = check_startup("/cache", default_state(""))
+        assert st is .ToolchainMissing { doc_count: 0 }
+    }
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.MemoryInit, BloodCli.Fake } {
+        let report = sync_docs("/cache", .ReleaseTag)?
+        assert report.target_ref == "v0.0.25"
+        assert report.next_commit == "aaa111"
+        assert report.upgrade_excerpt.contains("Use plain let")
+        let state = load_state(state_path("/cache"))?
+        assert state.synced_commit == "aaa111"
+        assert check_startup("/cache", state) is .Ready { .. }
+    }
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.MemoryInit, BloodCli.Fake } {
+        let _ = sync_docs("/cache", .ReleaseTag)?
+        let state = load_state(state_path("/cache"))?
+        provide { BloodCli.FakeDrift } {
+            assert check_startup("/cache", state) is .VersionDrift { .. }
+        }
+    }
+}
+
+test "sync_docs update computes diff and preserves learning state" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.MemoryInit, BloodCli.Fake } {
+        let _ = sync_docs("/cache", .ReleaseTag)?
+        let state = load_state(state_path("/cache"))?
+        let _ = toggle_bookmark(mut state, "guide/overview")
+        save_state(state_path("/cache"), state)?
+
+        provide { Git.MemoryUpdate } {
+            let updated = sync_docs("/cache", .ReleaseTag)?
+            assert updated.prev_commit == "aaa111"
+            assert updated.next_commit == "bbb222"
+            assert updated.changed.len() == 2
+            let after = load_state(state_path("/cache"))?
+            assert after.synced_commit == "bbb222"
+            assert is_bookmarked(after, "guide/overview")
+        }
+    }
+}
+
+test "build_catalog, read_document, find_entry, and fuzzy search work together" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.MemoryInit, BloodCli.Fake } {
+        let _ = sync_docs("/cache", .ReleaseTag)?
+        let catalog = build_catalog("/cache")
+        assert find_entry(catalog, "guide/effects") is .Some(_)
+        assert find_entry(catalog, "repo/docs/targets.md") is .Some(_)
+        assert find_entry(catalog, "repo/examples/hello.blood") is .Some(_)
+        assert find_entry(catalog, "map/std.text") is .Some(_)
+
+        let .Some(guide_entry) = find_entry(catalog, "guide/effects") else { std.r#test.fail_msg("missing guide/effects"); return }
+        let gdoc = read_document("/cache", guide_entry)?
+        assert gdoc.code_blocks.len() == 1
+        assert gdoc.code_blocks[0].kind is .TestSuite
+
+        let .Some(ex_entry) = find_entry(catalog, "hello.blood") else { std.r#test.fail_msg("missing hello.blood"); return }
+        let edoc = read_document("/cache", ex_entry)?
+        assert edoc.code_blocks.len() == 1
+        assert edoc.code_blocks[0].kind is .ProgramMain
+
+        let hits = search_catalog(catalog, "effects", 5)
+        assert hits.len() > 0
+        assert hits[0].doc_id == "guide/effects"
+    }
+}

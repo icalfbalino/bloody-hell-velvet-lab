@@ -1,0 +1,12 @@
+namespace vp.tui
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let mode = vp.theme.detect_mode(false)
+        let stamp = vp.theme.stamp("TUI", mode)
+        let title = vp.theme.heading(vp.core.app_banner(), mode)
+        let msg = "${stamp}  ${title}\nTUI shell ready (Phase 2 will integrate pkg/tui and md).\n"
+        std.sys.Stdio.write_out(msg)?
+        0
+    }
+}

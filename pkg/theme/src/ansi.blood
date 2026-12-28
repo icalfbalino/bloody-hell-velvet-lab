@@ -1,0 +1,295 @@
+namespace vp.theme
+
+priv fn push_csi(mut b: std.bytes.Bytes) {
+    b.push_byte(27)
+    b.push_byte('[')
+}
+
+priv fn push_reset(mut b: std.bytes.Bytes) {
+    push_csi(mut b)
+    b.push_str("0m")
+}
+
+priv fn push_fg_params(mut b: std.bytes.Bytes, c: Rgb, mode: ColorMode) {
+    match mode {
+        ColorMode.TrueColor => {
+            b.push_str("38;2;")
+            b.push_u64(c.r.to_u64())
+            b.push_byte(';')
+            b.push_u64(c.g.to_u64())
+            b.push_byte(';')
+            b.push_u64(c.b.to_u64())
+        },
+        ColorMode.Ansi256 => {
+            b.push_str("38;5;")
+            b.push_u64(c.to_ansi256().to_u64())
+        },
+        ColorMode.NoColor => (),
+    }
+}
+
+priv fn push_bg_params(mut b: std.bytes.Bytes, c: Rgb, mode: ColorMode) {
+    match mode {
+        ColorMode.TrueColor => {
+            b.push_str("48;2;")
+            b.push_u64(c.r.to_u64())
+            b.push_byte(';')
+            b.push_u64(c.g.to_u64())
+            b.push_byte(';')
+            b.push_u64(c.b.to_u64())
+        },
+        ColorMode.Ansi256 => {
+            b.push_str("48;5;")
+            b.push_u64(c.to_ansi256().to_u64())
+        },
+        ColorMode.NoColor => (),
+    }
+}
+
+priv fn paint_fg_styled(text: str, fg: Rgb, bold: bool, italic: bool, mode: ColorMode) -> str {
+    if mode is .NoColor {
+        return text.clone()
+    }
+    let b = std.bytes.Bytes.new()
+    push_csi(mut b)
+    if bold {
+        b.push_str("1;")
+    }
+    if italic {
+        b.push_str("3;")
+    }
+    push_fg_params(mut b, fg, mode)
+    b.push_byte('m')
+    b.push_str(text)
+    push_reset(mut b)
+    b.to_str() ?? ""
+}
+
+/// Colors `text` with a foreground RGB color according to `mode`.
+pub fn paint_fg(text: str, c: Rgb, mode: ColorMode) -> str {
+    paint_fg_styled(text, c, false, false, mode)
+}
+
+/// Colors `text` with foreground, background, bold, and italic SGR styling.
+pub fn paint_fg_bg(text: str, fg: Rgb, bg: Rgb, bold: bool, italic: bool, mode: ColorMode) -> str {
+    if mode is .NoColor {
+        return text.clone()
+    }
+    let b = std.bytes.Bytes.new()
+    push_csi(mut b)
+    if bold {
+        b.push_str("1;")
+    }
+    if italic {
+        b.push_str("3;")
+    }
+    push_fg_params(mut b, fg, mode)
+    b.push_byte(';')
+    push_bg_params(mut b, bg, mode)
+    b.push_byte('m')
+    b.push_str(text)
+    push_reset(mut b)
+    b.to_str() ?? ""
+}
+
+/// Renders a blood-lang.org crimson rubber-stamp badge (`#0a0a0a` bold on `#dc1f3a`).
+pub fn stamp(label: str, mode: ColorMode) -> str {
+    if mode is .NoColor {
+        return "[${label}]"
+    }
+    let padded = " ${label} "
+    paint_fg_bg(padded, role_rgb(.Ground), role_rgb(.Crimson), true, false, mode)
+}
+
+/// Renders a muted metadata badge (`#a2a2a2` on `#242424`).
+pub fn badge_muted(label: str, mode: ColorMode) -> str {
+    if mode is .NoColor {
+        return "[${label}]"
+    }
+    let padded = " ${label} "
+    paint_fg_bg(padded, role_rgb(.TextSecondary), role_rgb(.BadgeSurface), false, false, mode)
+}
+
+/// Renders a section heading in bold `#f2f2f2`.
+pub fn heading(title: str, mode: ColorMode) -> str {
+    paint_fg_styled(title, role_rgb(.TextHeading), true, false, mode)
+}
+
+/// Renders a warning or pre-alpha callout in `#ff4258`.
+pub fn callout_warn(text: str, mode: ColorMode) -> str {
+    paint_fg(text, role_rgb(.AlertCrimson), mode)
+}
+
+/// Renders a Blood syntax token span (comments are italicized).
+pub fn syntax_span(token: SyntaxToken, text: str, mode: ColorMode) -> str {
+    let italic = token is .Comment
+    paint_fg_styled(text, syntax_rgb(token), false, italic, mode)
+}
+
+/// Renders a hairline horizontal divider in `#262626`.
+pub fn rule(width: u64, mode: ColorMode) -> str {
+    let b = std.bytes.Bytes.new()
+    for _ in 0..width {
+        b.push_str("─")
+    }
+    let line = b.to_str() ?? ""
+    paint_fg(line, role_rgb(.Divider), mode)
+}
+
+/// Renders a stippled crimson learning progress bar with `done/total` counter.
+pub fn progress_bar(done: u64, total: u64, width: u64, mode: ColorMode) -> str {
+    let clamped = if done > total { total } else { done }
+    let filled = if total == 0 || width == 0 {
+        0
+    } else {
+        (clamped * width) / total
+    }
+    let empty = width - filled
+    let fill_buf = std.bytes.Bytes.new()
+    for _ in 0..filled {
+        fill_buf.push_str("▓")
+    }
+    let empty_buf = std.bytes.Bytes.new()
+    for _ in 0..empty {
+        empty_buf.push_str("░")
+    }
+    let fill_text = fill_buf.to_str() ?? ""
+    let empty_text = empty_buf.to_str() ?? ""
+    let counter = " ${clamped}/${total}"
+    if mode is .NoColor {
+        return "${fill_text}${empty_text}${counter}"
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str(paint_fg(fill_text, role_rgb(.Crimson), mode))
+    out.push_str(paint_fg(empty_text, role_rgb(.TabTrack), mode))
+    out.push_str(paint_fg(counter, role_rgb(.TextMuted), mode))
+    out.to_str() ?? ""
+}
+
+/// Renders a borderless uppercase tab bar with a crimson active indicator.
+pub fn tab_bar(labels: Vec<str>, active_index: u64, mode: ColorMode) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..labels.len() {
+        if i > 0 {
+            out.push_str("  ")
+        }
+        let label = labels[i]
+        if i == active_index {
+            if mode is .NoColor {
+                out.push_byte('[')
+                out.push_str(label)
+                out.push_byte(']')
+            } else {
+                out.push_str(paint_fg("▸ ", role_rgb(.Crimson), mode))
+                out.push_str(paint_fg_styled(label, role_rgb(.TextPrimary), true, false, mode))
+            }
+        } else {
+            out.push_str(paint_fg(label, role_rgb(.TextDim), mode))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn swatch_line(mut out: std.bytes.Bytes, name: str, role: ColorRole, mode: ColorMode) {
+    let c = role_rgb(role)
+    let hex = c.to_hex()
+    out.push_str("  ")
+    if mode is .NoColor {
+        out.push_str("##")
+    } else {
+        out.push_str(paint_fg_bg("  ", c, c, false, false, mode))
+    }
+    out.push_str("  ")
+    out.push_str(paint_fg(hex, role_rgb(.TextBody), mode))
+    out.push_str("  ")
+    out.push_str(paint_fg(name, role_rgb(.TextMuted), mode))
+    out.push_byte('\n')
+}
+
+/// Renders a complete terminal specimen previewing the blood-lang.org theme.
+pub fn specimen(mode: ColorMode) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(stamp("BLOOD", mode))
+    out.push_str("  ")
+    out.push_str(heading("VELVET PULSE THEME SPECIMEN", mode))
+    out.push_str("  ")
+    out.push_str(badge_muted("v0.0.25", mode))
+    out.push_byte('\n')
+    out.push_str(callout_warn("early pre-alpha. offline-first Blood docs & learning companion.", mode))
+    out.push_byte('\n')
+    out.push_str(rule(60, mode))
+    out.push_byte('\n')
+
+    out.push_str(heading("PALETTE", mode))
+    out.push_byte('\n')
+    swatch_line(mut out, "Ground (matte ink canvas)", .Ground, mode)
+    swatch_line(mut out, "Surface (controls, drawers)", .Surface, mode)
+    swatch_line(mut out, "Crimson (brand stamp, keywords)", .Crimson, mode)
+    swatch_line(mut out, "AlertCrimson (drift, warnings)", .AlertCrimson, mode)
+    swatch_line(mut out, "TextHeading (section titles)", .TextHeading, mode)
+    swatch_line(mut out, "TextMuted (metadata, paths)", .TextMuted, mode)
+    swatch_line(mut out, "DiffAddText (added lines)", .DiffAddText, mode)
+    out.push_str(rule(60, mode))
+    out.push_byte('\n')
+
+    let tabs: Vec<str> = ["ALL", "GUIDE", "REPO", "MAP"]
+    out.push_str(tab_bar(tabs, 1, mode))
+    out.push_byte('\n')
+    out.push_str(rule(60, mode))
+    out.push_byte('\n')
+
+    out.push_str(heading("SYNTAX (.tk-*)", mode))
+    out.push_byte('\n')
+    out.push_str("  ")
+    out.push_str(syntax_span(.Comment, "// Ink-Stamped Terminal Noir", mode))
+    out.push_byte('\n')
+    out.push_str("  ")
+    out.push_str(syntax_span(.Attribute, "@derive", mode))
+    out.push_str(syntax_span(.Punctuation, "(", mode))
+    out.push_str(syntax_span(.TypeName, "Copy", mode))
+    out.push_str(syntax_span(.Punctuation, ", ", mode))
+    out.push_str(syntax_span(.TypeName, "Eq", mode))
+    out.push_str(syntax_span(.Punctuation, ")", mode))
+    out.push_byte('\n')
+    out.push_str("  ")
+    out.push_str(syntax_span(.Keyword, "pub fn ", mode))
+    out.push_str(syntax_span(.Function, "sync_docs", mode))
+    out.push_str(syntax_span(.Punctuation, "(", mode))
+    out.push_str(syntax_span(.Identifier, "ch", mode))
+    out.push_str(syntax_span(.Punctuation, ": ", mode))
+    out.push_str(syntax_span(.TypeName, "SyncChannel", mode))
+    out.push_str(syntax_span(.Punctuation, ") -> ", mode))
+    out.push_str(syntax_span(.TypeName, "u64 ", mode))
+    out.push_str(syntax_span(.Keyword, "needs ", mode))
+    out.push_str(syntax_span(.Punctuation, "{ ", mode))
+    out.push_str(syntax_span(.TypeName, "std.sys.Fs", mode))
+    out.push_str(syntax_span(.Punctuation, " } {", mode))
+    out.push_byte('\n')
+    out.push_str("      ")
+    out.push_str(syntax_span(.Keyword, "let ", mode))
+    out.push_str(syntax_span(.Identifier, "tag ", mode))
+    out.push_str(syntax_span(.Punctuation, "= ", mode))
+    out.push_str(syntax_span(.StringLit, "\"v0.0.25\"", mode))
+    out.push_byte('\n')
+    out.push_str("      ")
+    out.push_str(syntax_span(.NumberLit, "42", mode))
+    out.push_byte('\n')
+    out.push_str("  ")
+    out.push_str(syntax_span(.Punctuation, "}", mode))
+    out.push_byte('\n')
+    out.push_str(rule(60, mode))
+    out.push_byte('\n')
+
+    out.push_str(heading("PROGRESS & DIFF", mode))
+    out.push_byte('\n')
+    out.push_str("  ")
+    out.push_str(progress_bar(7, 12, 24, mode))
+    out.push_byte('\n')
+    out.push_str("  ")
+    out.push_str(syntax_span(.DiffAdd, "+ docs/design/ui-theme.md added", mode))
+    out.push_byte('\n')
+    out.push_str("  ")
+    out.push_str(syntax_span(.DiffRemove, "- legacy ad-hoc colors removed", mode))
+    out.push_byte('\n')
+    out.to_str() ?? ""
+}

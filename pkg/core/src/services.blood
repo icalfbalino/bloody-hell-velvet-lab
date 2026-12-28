@@ -1,0 +1,280 @@
+namespace vp.core
+
+/// Extracts the bare version number (e.g. `"0.0.25"`) from `blood --version` output.
+pub fn parse_blood_version(raw: str) -> str {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return ""
+    }
+    let parts = trimmed.split(" ")
+    if parts.len() >= 2 && parts[0] == "blood" {
+        return parts[1].trim()
+    }
+    parts[0].trim()
+}
+
+priv fn is_topic_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+}
+
+/// Parses topic names from `blood guide list` output.
+pub fn parse_guide_list(raw: str) -> Vec<str> {
+    let topics: Vec<str> = []
+    for line in raw.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("Blood guide") {
+            continue
+        }
+        let end: u64 = 0
+        while end < trimmed.len() && is_topic_char(trimmed.byte(end)) {
+            end += 1
+        }
+        if end == 0 {
+            continue
+        }
+        let rest_start = end
+        let has_sep = rest_start < trimmed.len() && (trimmed.byte(rest_start) == ' ' || trimmed.byte(rest_start) == '\t')
+        if has_sep && (line.starts_with("  ") || line.starts_with("\t")) {
+            let topic_view: view str = trimmed[0..end]
+            topics.push(topic_view.to_owned())
+        }
+    }
+    topics
+}
+
+/// Parses `git diff --name-status` output into typed `DiffEntry` records.
+pub fn parse_diff_name_status(raw: str) -> Vec<DiffEntry> {
+    let entries: Vec<DiffEntry> = []
+    for line in raw.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        let cols = trimmed.split("\t")
+        if cols.len() < 2 {
+            continue
+        }
+        let code = cols[0].trim()
+        if code.is_empty() {
+            continue
+        }
+        let first = code.byte(0)
+        let status: DiffStatus = if first == 'A' {
+            .Added
+        } else if first == 'D' {
+            .Deleted
+        } else if first == 'R' {
+            .Renamed
+        } else {
+            .Modified
+        }
+        let path_col = if (first == 'R' || first == 'C') && cols.len() >= 3 {
+            cols[2]
+        } else {
+            cols[1]
+        }
+        let clean = normalize_rel_path(path_col.trim())
+        entries.push(DiffEntry {
+            status,
+            path: clean.clone(),
+            doc_id: "repo/${clean}",
+        })
+    }
+    entries
+}
+
+pub fn exit_to_i32(ex: std.sys.Exit) -> i32 {
+    match ex {
+        std.sys.Exit.Code { code } => code.to_i32(),
+        std.sys.Exit.Signal { number } => 0 - number.to_i32(),
+        std.sys.Exit.Unknown => -1,
+    }
+}
+
+priv fn make_cmd(program: str, move args: Vec<str>, cwd: str, timeout_ms: u64) -> std.sys.Command {
+    let base = std.sys.command(program)
+    std.sys.Command {
+        args,
+        cwd: cwd.clone(),
+        timeout_ns: timeout_ms * 1_000_000,
+        ..base
+    }
+}
+
+priv fn run_checked(cmd: std.sys.Command) -> str needs { std.sys.Process } fails { std.sys.IoError, ProcessFailure } {
+    let out = std.sys.Process.run_status(cmd)?
+    if out.timed_out {
+        fail ProcessFailure { code: -1, message: "command timed out" }
+    }
+    let code = exit_to_i32(out.status)
+    if code != 0 {
+        let err_msg = out.stderr.trim()
+        let msg = if err_msg.is_empty() { out.stdout.trim() } else { err_msg }
+        fail ProcessFailure { code, message: msg }
+    }
+    out.stdout
+}
+
+priv fn git_fetch_and_checkout_live(dir: str, ref_name: str) needs { std.sys.Process } fails { std.sys.IoError, ProcessFailure } {
+    let fetch_args: Vec<str> = if ref_name == "HEAD" {
+        ["-C", dir.clone(), "fetch", "--depth", "1", "origin", "HEAD"]
+    } else {
+        ["-C", dir.clone(), "fetch", "--depth", "1", "origin", "tag", ref_name.clone()]
+    }
+    let _ = run_checked(make_cmd("git", move fetch_args, "", 60_000))?
+    let co_args: Vec<str> = ["-C", dir.clone(), "checkout", "--detach", "FETCH_HEAD"]
+    let _ = run_checked(make_cmd("git", move co_args, "", 30_000))?
+}
+
+/// Sparse-checkout Git operations against the local anomalyco/blood mirror.
+pub service Git {
+    fn clone_sparse(repo_url: str, dest: str, ref_name: str) fails { std.sys.IoError, ProcessFailure }
+    fn fetch_and_checkout(dir: str, ref_name: str) fails { std.sys.IoError, ProcessFailure }
+    fn rev_parse_head(dir: str) -> str fails { std.sys.IoError, ProcessFailure }
+    fn diff_name_status(dir: str, prev_commit: str, next_commit: str) -> Vec<DiffEntry> fails { std.sys.IoError, ProcessFailure }
+}
+
+pub layer Git.Live: Git needs { std.sys.Process, std.sys.Fs } {
+    fn clone_sparse(repo_url: str, dest: str, ref_name: str) fails { std.sys.IoError, ProcessFailure } {
+        let parent = parent_dir_of(dest)
+        if !parent.is_empty() && parent != "." && parent != "/" {
+            std.sys.Fs.make_dir_all(parent)?
+        }
+        let clone_args: Vec<str> = ["clone", "--filter=blob:none", "--no-checkout", "--sparse", repo_url.clone(), dest.clone()]
+        let _ = run_checked(make_cmd("git", move clone_args, "", 120_000))?
+        let sparse_args: Vec<str> = [
+            "-C",
+            dest.clone(),
+            "sparse-checkout",
+            "set",
+            "--no-cone",
+            "/README.md",
+            "/docs/",
+            "/skills/blood/",
+            "/editors/",
+            "/examples/",
+            "/pkg/*/README.md",
+        ]
+        let _ = run_checked(make_cmd("git", move sparse_args, "", 30_000))?
+        git_fetch_and_checkout_live(dest, ref_name)?
+    }
+
+    fn fetch_and_checkout(dir: str, ref_name: str) fails { std.sys.IoError, ProcessFailure } {
+        git_fetch_and_checkout_live(dir, ref_name)?
+    }
+
+    fn rev_parse_head(dir: str) -> str fails { std.sys.IoError, ProcessFailure } {
+        let args: Vec<str> = ["-C", dir.clone(), "rev-parse", "HEAD"]
+        let out = run_checked(make_cmd("git", move args, "", 15_000))?
+        out.trim()
+    }
+
+    fn diff_name_status(dir: str, prev_commit: str, next_commit: str) -> Vec<DiffEntry> fails { std.sys.IoError, ProcessFailure } {
+        let args: Vec<str> = ["-C", dir.clone(), "diff", "--name-status", prev_commit.clone(), next_commit.clone()]
+        let out = run_checked(make_cmd("git", move args, "", 30_000))?
+        parse_diff_name_status(out)
+    }
+}
+
+/// Local Blood toolchain inspection (offline docs and signatures).
+pub service BloodCli {
+    fn version() -> str fails { std.sys.IoError, ProcessFailure }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, ProcessFailure }
+    fn guide_topic(topic: str) -> str fails { std.sys.IoError, ProcessFailure }
+    fn map_sigs(target: str) -> str fails { std.sys.IoError, ProcessFailure }
+}
+
+pub layer BloodCli.Live: BloodCli needs { std.sys.Process } {
+    fn version() -> str fails { std.sys.IoError, ProcessFailure } {
+        let args: Vec<str> = ["--version"]
+        let out = run_checked(make_cmd("blood", move args, "", 10_000))?
+        parse_blood_version(out)
+    }
+
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, ProcessFailure } {
+        let args: Vec<str> = ["guide", "list"]
+        let out = run_checked(make_cmd("blood", move args, "", 10_000))?
+        parse_guide_list(out)
+    }
+
+    fn guide_topic(topic: str) -> str fails { std.sys.IoError, ProcessFailure } {
+        let args: Vec<str> = ["guide", topic.clone()]
+        run_checked(make_cmd("blood", move args, "", 10_000))?
+    }
+
+    fn map_sigs(target: str) -> str fails { std.sys.IoError, ProcessFailure } {
+        let args: Vec<str> = ["map", "--sig", target.clone()]
+        run_checked(make_cmd("blood", move args, "", 15_000))?
+    }
+}
+
+/// Isolated execution of documentation snippets and example files inside TempDir.
+pub service Sandbox {
+    fn execute(req: RunRequest) -> RunResult fails { std.sys.IoError, ProcessFailure }
+}
+
+priv fn sandbox_manifest(mode: RunMode) -> str {
+    match mode {
+        RunMode.Run => "Package {\n    name: \"vp.sandbox\"\n    version: \"0.1.0\"\n    entry: \"vp.sandbox.main\"\n}\n",
+        RunMode.WrappedRun => "Package {\n    name: \"vp.sandbox\"\n    version: \"0.1.0\"\n    entry: \"vp.sandbox.main\"\n}\n",
+        RunMode.Test => "Package {\n    name: \"vp.sandbox\"\n    version: \"0.1.0\"\n}\n",
+        RunMode.Check => "Package {\n    name: \"vp.sandbox\"\n    version: \"0.1.0\"\n}\n",
+    }
+}
+
+priv fn sandbox_file_name(mode: RunMode) -> str {
+    match mode {
+        RunMode.Run => "main.blood",
+        RunMode.WrappedRun => "main.blood",
+        RunMode.Test => "snippet_tests.blood",
+        RunMode.Check => "snippet.blood",
+    }
+}
+
+priv fn sandbox_args(mode: RunMode) -> Vec<str> {
+    match mode {
+        RunMode.Run => ["run"],
+        RunMode.WrappedRun => ["run"],
+        RunMode.Test => ["test", "--show-output"],
+        RunMode.Check => ["check"],
+    }
+}
+
+pub layer Sandbox.Live: Sandbox needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    fn execute(req: RunRequest) -> RunResult fails { std.sys.IoError, ProcessFailure } {
+        let dir = std.r#test.TempDir.with_prefix("vp-run-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let src_dir = std.path.join(root, "src")
+        std.sys.Fs.make_dir_all(src_dir)?
+        std.sys.write_text(std.path.join(root, "package.blood"), sandbox_manifest(req.mode))?
+        let raw_code = match req.mode {
+            RunMode.WrappedRun => if req.wrapped_preview.is_empty() { wrap_fragment(req.source) } else { req.wrapped_preview.clone() },
+            _ => ensure_namespace(req.source),
+        }
+        std.sys.write_text(std.path.join(src_dir, sandbox_file_name(req.mode)), raw_code)?
+        let timeout_ms = if req.timeout_ms == 0 { DEFAULT_TIMEOUT_MS } else { req.timeout_ms }
+        let cmd = make_cmd("blood", sandbox_args(req.mode), root, timeout_ms)
+        try {
+            let out = std.sys.Process.run_status(cmd)?
+            RunResult {
+                mode: req.mode,
+                exit_code: exit_to_i32(out.status),
+                stdout: out.stdout,
+                stderr: out.stderr,
+                duration_ms: out.elapsed_ms,
+                timed_out: out.timed_out,
+            }
+        } catch {
+            std.sys.IoError { kind: std.sys.IoKind.TimedOut, .. } => RunResult {
+                mode: req.mode,
+                exit_code: -1,
+                stdout: "",
+                stderr: "timed out after ${timeout_ms}ms",
+                duration_ms: timeout_ms,
+                timed_out: true,
+            },
+            e => fail e,
+        }
+    }
+}

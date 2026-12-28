@@ -1,0 +1,248 @@
+namespace vp.core
+
+/// Normalizes path separators to `/` for stable cross-platform `doc_id`s.
+pub fn normalize_rel_path(p: str) -> str {
+    let out = p.replace("\\", "/")
+    if out.starts_with("./") {
+        let tail: view str = out[2..out.len()]
+        return tail.to_owned()
+    }
+    out
+}
+
+pub fn classify_repo_category(rel_path: str) -> DocCategory {
+    let p = normalize_rel_path(rel_path)
+    if p == "README.md" || p.starts_with("docs/guide/") {
+        return .GettingStarted
+    }
+    if p.starts_with("docs/features/") {
+        return .Feature
+    }
+    if p.starts_with("skills/") {
+        return .Skill
+    }
+    if p.starts_with("editors/") {
+        return .Editor
+    }
+    if p.starts_with("examples/") || p.ends_with(".blood") {
+        return .Example
+    }
+    if p.starts_with("pkg/") {
+        return .PackageReadme
+    }
+    .Guide
+}
+
+priv fn title_from_rel_path(rel_path: str) -> str {
+    let p = normalize_rel_path(rel_path)
+    let parts = p.split("/")
+    let leaf = if parts.len() == 0 { p.clone() } else { parts[parts.len() - 1].clone() }
+    if leaf == "README.md" && parts.len() >= 2 {
+        return "${parts[parts.len() - 2]} README"
+    }
+    if leaf.ends_with(".md") && leaf.len() > 3 {
+        let stem: view str = leaf[0..(leaf.len() - 3)]
+        return stem.to_owned()
+    }
+    if leaf.ends_with(".blood") && leaf.len() > 6 {
+        let stem: view str = leaf[0..(leaf.len() - 6)]
+        return stem.to_owned()
+    }
+    leaf
+}
+
+priv fn curated_map_targets() -> Vec<str> {
+    ["std.text", "std.bytes", "std.sys", "std.json", "std.path", "std.num"]
+}
+
+/// Builds the merged documentation catalog from `LocalGuide`, `RepoMirror`, and curated `LocalMap`.
+pub fn build_catalog(cache_dir: str) -> Vec<DocEntry> needs { std.sys.Fs, BloodCli } {
+    let entries: Vec<DocEntry> = []
+
+    let topics = (try BloodCli.guide_list()).ok() ?? []
+    for topic in topics {
+        entries.push(DocEntry {
+            id: "guide/${topic}",
+            title: "Guide: ${topic}",
+            path: topic.clone(),
+            category: if topic == "overview" { .GettingStarted } else { .Guide },
+            source: .LocalGuide,
+            summary: "Offline blood guide ${topic}",
+        })
+    }
+
+    let mdir = mirror_dir(cache_dir)
+    if std.sys.Fs.exists(mdir) ?? false {
+        let work: Vec<str> = [""]
+        while (try work.pop()).ok() is .Some(rel) {
+            let listing = if rel.is_empty() {
+                std.sys.Fs.list(mdir) ?? []
+            } else {
+                std.sys.Fs.list(std.path.join(mdir, rel)) ?? []
+            }
+            for item in listing {
+                if item.name == ".git" || item.name.starts_with(".") {
+                    continue
+                }
+                if item.kind is .Symlink {
+                    continue
+                }
+                let child_rel = if rel.is_empty() {
+                    normalize_rel_path(item.name)
+                } else {
+                    normalize_rel_path("${rel}/${item.name}")
+                }
+                if item.kind is .Dir {
+                    work.push(child_rel)
+                } else if item.kind is .File && (item.name.ends_with(".md") || item.name.ends_with(".blood")) {
+                    let cat = classify_repo_category(child_rel)
+                    entries.push(DocEntry {
+                        id: "repo/${child_rel}",
+                        title: title_from_rel_path(child_rel),
+                        path: child_rel.clone(),
+                        category: cat,
+                        source: .RepoMirror,
+                        summary: "Mirrored from anomalyco/blood/${child_rel}",
+                    })
+                }
+            }
+        }
+    }
+
+    for target in curated_map_targets() {
+        entries.push(DocEntry {
+            id: "map/${target}",
+            title: "Map: ${target}",
+            path: "${target}.*",
+            category: .StdSignature,
+            source: .LocalMap,
+            summary: "Signatures from blood map --sig ${target}.*",
+        })
+    }
+
+    entries.sort_by { a, b => std.Ord.cmp(a.id, b.id) }
+    entries
+}
+
+/// Loads full content, headings, and extracted code blocks for a catalog entry.
+pub fn read_document(cache_dir: str, entry: DocEntry) -> DocDocument needs { std.sys.Fs, BloodCli } fails { std.sys.IoError, std.Malformed, ProcessFailure } {
+    let raw = match entry.source {
+        DocSource.LocalGuide => BloodCli.guide_topic(entry.path)?,
+        DocSource.LocalMap => {
+            let sigs = BloodCli.map_sigs(entry.path)?
+            "# ${entry.title}\n\n```blood\n${sigs}\n```\n"
+        },
+        DocSource.RepoMirror => {
+            let full = std.path.join(mirror_dir(cache_dir), entry.path)
+            let text = std.sys.Fs.read_text(full)?
+            if entry.path.ends_with(".blood") {
+                "# ${entry.title}\n\n```blood\n${text}\n```\n"
+            } else {
+                text
+            }
+        },
+    }
+    parse_document(entry.clone(), raw)
+}
+
+/// Resolves an entry by exact `id`, exact `path`, or unambiguous suffix match.
+pub fn find_entry(catalog: Vec<DocEntry>, query: str) -> Option<DocEntry> {
+    let q = normalize_rel_path(query.trim())
+    if q.is_empty() {
+        return .None
+    }
+    for entry in catalog {
+        if entry.id == q || entry.path == q {
+            return .Some(entry.clone())
+        }
+    }
+    let suffix_hit: Option<DocEntry> = .None
+    let matches: u64 = 0
+    for entry in catalog {
+        if entry.id.ends_with("/${q}") || entry.path.ends_with("/${q}") {
+            suffix_hit = .Some(entry.clone())
+            matches += 1
+        }
+    }
+    if matches == 1 {
+        return suffix_hit
+    }
+    .None
+}
+
+/// Ranks catalog entries using `pkg/fuzzy` with weighted fields (`title` x4, `doc_id` x2, `path/summary` x1).
+pub fn search_catalog(catalog: Vec<DocEntry>, query: str, limit: u64) -> Vec<SearchHit> {
+    let trimmed = query.trim()
+    let hits: Vec<SearchHit> = []
+    if trimmed.is_empty() {
+        return hits
+    }
+    let matcher = fuzzy.Matcher.new(.Smart)
+    for entry in catalog {
+        let best_score: Option<i64> = .None
+        let best_field: str = ""
+        let best_snip: str = ""
+
+        if matcher.score_only(trimmed, entry.title) is .Some(s) {
+            let weighted = s * 4
+            best_score = .Some(weighted)
+            best_field = "title"
+            best_snip = entry.title.clone()
+        }
+        if matcher.score_only(trimmed, entry.id) is .Some(s) {
+            let weighted = s * 2
+            let better = match best_score {
+                .None => true,
+                .Some(cur) => weighted > cur,
+            }
+            if better {
+                best_score = .Some(weighted)
+                best_field = "id"
+                best_snip = entry.id.clone()
+            }
+        }
+        if matcher.score_only(trimmed, entry.path) is .Some(s) {
+            let better = match best_score {
+                .None => true,
+                .Some(cur) => s > cur,
+            }
+            if better {
+                best_score = .Some(s)
+                best_field = "path"
+                best_snip = entry.path.clone()
+            }
+        }
+        if !entry.summary.is_empty() && matcher.score_only(trimmed, entry.summary) is .Some(s) {
+            let better = match best_score {
+                .None => true,
+                .Some(cur) => s > cur,
+            }
+            if better {
+                best_score = .Some(s)
+                best_field = "summary"
+                best_snip = entry.summary.clone()
+            }
+        }
+
+        if best_score is .Some(score) {
+            hits.push(SearchHit {
+                doc_id: entry.id.clone(),
+                title: entry.title.clone(),
+                match_field: best_field,
+                snippet: best_snip,
+                score,
+            })
+        }
+    }
+    hits.sort_by { a, b =>
+        if a.score != b.score {
+            std.Ord.cmp(b.score, a.score)
+        } else {
+            std.Ord.cmp(a.doc_id, b.doc_id)
+        }
+    }
+    if limit > 0 && hits.len() > limit {
+        hits.truncate(limit)
+    }
+    hits
+}

@@ -1,0 +1,194 @@
+namespace vp.theme
+
+/// An 8-bit sRGB color value matching blood-lang.org CSS tokens.
+@derive(Copy, Eq)
+pub struct Rgb {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+}
+
+/// Terminal color capability mode for CLI and TUI rendering.
+@derive(Copy, Eq)
+pub enum ColorMode {
+    TrueColor
+    Ansi256
+    NoColor
+}
+
+/// Semantic palette roles extracted from https://blood-lang.org/.
+@derive(Copy, Eq)
+pub enum ColorRole {
+    Ground
+    Surface
+    BadgeSurface
+    Border
+    HoverBorder
+    Divider
+    TabTrack
+    TextPrimary
+    TextHeading
+    TextBody
+    TextSecondary
+    TextMuted
+    TextDim
+    Crimson
+    CrimsonHover
+    CrimsonActive
+    AlertCrimson
+    DiffAddText
+    DiffRemoveText
+    ProgressTrack
+}
+
+/// Syntax highlighting token categories mirroring .tk-* classes on blood-lang.org.
+@derive(Copy, Eq)
+pub enum SyntaxToken {
+    Keyword
+    TypeName
+    Function
+    Attribute
+    StringLit
+    NumberLit
+    Punctuation
+    Comment
+    Identifier
+    DiffAdd
+    DiffRemove
+}
+
+/// Shared layout geometry tokens for Editorial 2-Pane TUI and GUI surfaces.
+@derive(Copy, Eq)
+pub struct Metrics {
+    pub rail_width_px: u64
+    pub rail_width_cols: u64
+    pub radius_px: u64
+    pub stamp_radius_px: u64
+    pub active_tab_px: u64
+    pub space_1: u64
+    pub space_2: u64
+    pub space_3: u64
+    pub space_4: u64
+}
+
+/// Returns the canonical layout geometry tokens from blood-lang.org.
+pub fn metrics() -> Metrics {
+    Metrics {
+        rail_width_px: 260,
+        rail_width_cols: 28,
+        radius_px: 0,
+        stamp_radius_px: 2,
+        active_tab_px: 3,
+        space_1: 8,
+        space_2: 16,
+        space_3: 32,
+        space_4: 64,
+    }
+}
+
+/// Maps a semantic palette role to its exact blood-lang.org RGB color.
+pub fn role_rgb(role: ColorRole) -> Rgb {
+    match role {
+        ColorRole.Ground => Rgb { r: 10, g: 10, b: 10 },
+        ColorRole.Surface => Rgb { r: 19, g: 18, b: 17 },
+        ColorRole.BadgeSurface => Rgb { r: 36, g: 36, b: 36 },
+        ColorRole.Border => Rgb { r: 52, g: 50, b: 48 },
+        ColorRole.HoverBorder => Rgb { r: 90, g: 86, b: 80 },
+        ColorRole.Divider => Rgb { r: 38, g: 38, b: 38 },
+        ColorRole.TabTrack => Rgb { r: 80, g: 80, b: 80 },
+        ColorRole.TextPrimary => Rgb { r: 255, g: 255, b: 255 },
+        ColorRole.TextHeading => Rgb { r: 242, g: 242, b: 242 },
+        ColorRole.TextBody => Rgb { r: 227, g: 225, b: 221 },
+        ColorRole.TextSecondary => Rgb { r: 162, g: 162, b: 162 },
+        ColorRole.TextMuted => Rgb { r: 138, g: 138, b: 138 },
+        ColorRole.TextDim => Rgb { r: 104, g: 104, b: 104 },
+        ColorRole.Crimson => Rgb { r: 220, g: 31, b: 58 },
+        ColorRole.CrimsonHover => Rgb { r: 242, g: 54, b: 82 },
+        ColorRole.CrimsonActive => Rgb { r: 192, g: 24, b: 47 },
+        ColorRole.AlertCrimson => Rgb { r: 255, g: 66, b: 88 },
+        ColorRole.DiffAddText => Rgb { r: 156, g: 203, b: 126 },
+        ColorRole.DiffRemoveText => Rgb { r: 255, g: 66, b: 88 },
+        ColorRole.ProgressTrack => Rgb { r: 32, g: 32, b: 32 },
+    }
+}
+
+/// Maps a Blood syntax token to its exact blood-lang.org RGB color.
+pub fn syntax_rgb(token: SyntaxToken) -> Rgb {
+    match token {
+        SyntaxToken.Keyword => Rgb { r: 220, g: 31, b: 58 },
+        SyntaxToken.TypeName => Rgb { r: 168, g: 161, b: 149 },
+        SyntaxToken.Function => Rgb { r: 255, g: 255, b: 255 },
+        SyntaxToken.Attribute => Rgb { r: 255, g: 255, b: 255 },
+        SyntaxToken.StringLit => Rgb { r: 209, g: 188, b: 140 },
+        SyntaxToken.NumberLit => Rgb { r: 209, g: 188, b: 140 },
+        SyntaxToken.Punctuation => Rgb { r: 104, g: 104, b: 104 },
+        SyntaxToken.Comment => Rgb { r: 104, g: 104, b: 104 },
+        SyntaxToken.Identifier => Rgb { r: 227, g: 225, b: 221 },
+        SyntaxToken.DiffAdd => Rgb { r: 156, g: 203, b: 126 },
+        SyntaxToken.DiffRemove => Rgb { r: 255, g: 66, b: 88 },
+    }
+}
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10 {
+        '0' + n
+    } else {
+        'a' + (n - 10)
+    }
+}
+
+priv fn push_hex_byte(mut b: std.bytes.Bytes, v: u8) {
+    b.push_byte(hex_nibble((v >> 4) & 15))
+    b.push_byte(hex_nibble(v & 15))
+}
+
+/// Formats an RGB color as lowercase `#rrggbb`.
+pub fn Rgb.to_hex(c: Rgb) -> str {
+    let b = std.bytes.Bytes.with_capacity(7)
+    b.push_byte('#')
+    push_hex_byte(mut b, c.r)
+    push_hex_byte(mut b, c.g)
+    push_hex_byte(mut b, c.b)
+    b.to_str() ?? ""
+}
+
+/// Approximates an RGB color to its closest xterm 256-color palette index.
+pub fn Rgb.to_ansi256(c: Rgb) -> u8 {
+    if c.r == c.g && c.g == c.b {
+        if c.r < 8 {
+            return 16
+        }
+        if c.r > 248 {
+            return 231
+        }
+        let v = c.r.to_u64()
+        return (((v - 8) * 24) / 247 + 232).to_u8()
+    }
+    let r6 = (c.r.to_u64() * 5 + 127) / 255
+    let g6 = (c.g.to_u64() * 5 + 127) / 255
+    let b6 = (c.b.to_u64() * 5 + 127) / 255
+    (16 + 36 * r6 + 6 * g6 + b6).to_u8()
+}
+
+/// Detects the terminal color mode from CLI flags and environment variables.
+pub fn detect_mode(no_color_flag: bool) -> ColorMode needs { std.sys.Env } {
+    if no_color_flag {
+        return .NoColor
+    }
+    if std.sys.Env.var("NO_COLOR") is .Some(v) && !v.is_empty() {
+        return .NoColor
+    }
+    if std.sys.Env.var("TERM") is .Some(t) && t == "dumb" {
+        return .NoColor
+    }
+    if std.sys.Env.var("COLORTERM") is .Some(ct) && (ct == "truecolor" || ct == "24bit") {
+        return .TrueColor
+    }
+    if std.sys.Env.var("WT_SESSION") is .Some(w) && !w.is_empty() {
+        return .TrueColor
+    }
+    if std.sys.Env.var("TERM_PROGRAM") is .Some(tp) && (tp == "vscode" || tp == "iTerm.app" || tp == "WezTerm" || tp == "ghostty") {
+        return .TrueColor
+    }
+    .Ansi256
+}
