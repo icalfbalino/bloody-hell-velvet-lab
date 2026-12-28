@@ -186,8 +186,8 @@ test "markdown heading extraction, code blocks, classification, and ansi render"
     assert frag_req.wrapped_preview.contains("pub fn main() -> u8")
     assert frag_req.timeout_ms == 5_000
 
-    let ansi_out = render_markdown_ansi("# Velvet Pulse\n\n**Ready**", 80)
-    assert ansi_out.contains("Velvet Pulse")
+    let ansi_out = render_markdown_ansi("# Bloody Hell Docs\n\n**Ready**", 80)
+    assert ansi_out.contains("Bloody Hell Docs")
     assert ansi_out.contains("Ready")
 }
 
@@ -351,4 +351,42 @@ test "classify_snippet ignores commented fn main and filters untagged ascii art"
     let runnable = runnable_blood_blocks(doc)
     assert runnable.len() == 1
     assert runnable[0].source.contains("dbg(n)")
+}
+
+test "app_banner and cache_root resolve Bloody Hell Docs paths cleanly" {
+    assert app_banner().contains("Bloody Hell Docs")
+    assert !app_banner().contains("Velvet Pulse")
+    provide { std.sys.Env.Test } {
+        match std.os.target() {
+            std.os.Os.Windows => {
+                std.sys.Env.Test.set("LOCALAPPDATA", "C:\\Users\\Test\\AppData\\Local")
+                let p1 = cache_root()
+                assert p1.ends_with("bloody-hell-docs")
+                assert !p1.contains("velvet-pulse")
+            },
+            _ => {
+                std.sys.Env.Test.set("XDG_CACHE_HOME", "/tmp/xdg-cache")
+                let p1 = cache_root()
+                assert p1 == "/tmp/xdg-cache/bloody-hell-docs"
+                assert !p1.contains("velvet-pulse")
+            },
+        }
+    }
+    provide { std.sys.Env.Test } {
+        match std.os.target() {
+            std.os.Os.Windows => {
+                std.sys.Env.Test.set("USERPROFILE", "C:\\Users\\Test")
+                let p2 = cache_root()
+                assert p2.ends_with(".bloody-hell-docs")
+            },
+            _ => {
+                std.sys.Env.Test.set("HOME", "/home/test")
+                let p2 = cache_root()
+                assert p2 == "/home/test/.cache/bloody-hell-docs"
+            },
+        }
+    }
+    provide { std.sys.Env.Test } {
+        assert cache_root() == ".bloody-hell-docs-cache"
+    }
 }

@@ -181,7 +181,7 @@ pub struct LearningState {
 }
 
 pub fn app_banner() -> str {
-    "Velvet Pulse — Blood Docs & Learning Companion (v0.1.0)"
+    "Bloody Hell Docs — Blood Docs & Learning Companion (v0.1.0)"
 }
 
 pub fn default_state(synced_ref: str) -> LearningState {
@@ -262,26 +262,26 @@ pub fn run_mode_label(mode: RunMode) -> str {
     }
 }
 
-/// Resolves the OS-appropriate Velvet Pulse cache directory outside the Git repository.
+/// Resolves the OS-appropriate Bloody Hell Docs cache directory outside the Git repository.
 pub fn cache_root() -> str needs { std.sys.Env } {
     match std.os.target() {
         std.os.Os.Windows => {
             if std.sys.Env.var("LOCALAPPDATA") is .Some(base) && !base.is_empty() {
-                return std.path.join(base, "velvet-pulse")
+                return std.path.join(base, "bloody-hell-docs")
             }
             if std.sys.Env.var("USERPROFILE") is .Some(home) && !home.is_empty() {
-                return std.path.join(home, ".velvet-pulse")
+                return std.path.join(home, ".bloody-hell-docs")
             }
-            ".velvet-pulse-cache"
+            ".bloody-hell-docs-cache"
         },
         _ => {
             if std.sys.Env.var("XDG_CACHE_HOME") is .Some(xdg) && !xdg.is_empty() {
-                return std.path.join(xdg, "velvet-pulse")
+                return std.path.join(xdg, "bloody-hell-docs")
             }
             if std.sys.Env.var("HOME") is .Some(home) && !home.is_empty() {
-                return std.path.join(std.path.join(home, ".cache"), "velvet-pulse")
+                return std.path.join(std.path.join(home, ".cache"), "bloody-hell-docs")
             }
-            ".velvet-pulse-cache"
+            ".bloody-hell-docs-cache"
         },
     }
 }

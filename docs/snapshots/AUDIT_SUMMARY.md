@@ -1,4 +1,4 @@
-# Velvet Pulse — Audit Snapshot Index
+# Bloody Hell Docs — Audit Snapshot Index
 
 Tracked text/ANSI verification snapshots generated from `vp.core`, `vp.theme`, `vp.cli`, `vp.tui`, and `vp.gui` (stored under `docs/snapshots/` — pure UTF-8 text and ANSI cell grids, no binary screenshots).
 
@@ -44,6 +44,6 @@ Captured deterministically via `blood test --tag snapshot` (`vp.tui.capture tui 
 
 | File | Scope | Key Check |
 | :--- | :--- | :--- |
-| `01_gui_help_and_wsl2.txt` | `vp-gui --help`, WSL2 ELF build, & test results | `55/55` initial Phase 4 run, `6/6` E2E, `ELF 64-bit with debug_info` |
-| `02_windows_native_d3d12_pe.txt` | Windows native D3D12 build, `--help`, PE `VersionInfo`, & full tests | `55/55` initial Phase 4 run, `6/6` E2E, `1/1` snapshot, exact PE `VERSIONINFO` (`Velvet Pulse`, `0.1.0`) |
-| `03_gui_audit_report.txt` | Post-Phase-4 GUI audit & interaction verification | `56/56` unit/headless/zero-alloc + `6/6` E2E on Windows & WSL2; modal scrim isolation, `Shift` shortcuts, responsive modals, separate wide/narrow rail state |
+| `01_gui_help_and_wsl2.txt` | `vp-gui --help`, WSL2 ELF build, & test results | `57/57` unit/headless/zero-alloc, `6/6` E2E, `ELF 64-bit with debug_info` |
+| `02_windows_native_d3d12_pe.txt` | Windows native D3D12 build, `--help`, PE `VersionInfo`, & full tests | `57/57` unit/headless/zero-alloc, `6/6` E2E, `1/1` snapshot, exact PE `VERSIONINFO` (`Bloody Hell Docs`, `0.1.0`) |
+| `03_gui_audit_report.txt` | Post-Phase-4 GUI audit & interaction verification | `57/57` unit/headless/zero-alloc + `6/6` E2E on Windows & WSL2; modal scrim isolation, `Shift` shortcuts, responsive modals, separate wide/narrow rail state |

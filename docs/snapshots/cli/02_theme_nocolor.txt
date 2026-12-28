@@ -1,4 +1,4 @@
-[BLOOD]  VELVET PULSE THEME SPECIMEN  [v0.0.25]
+[BLOOD]  BLOODY HELL DOCS THEME SPECIMEN  [v0.0.25]
 early pre-alpha. offline-first Blood docs & learning companion.
 ────────────────────────────────────────────────────────────
 PALETTE

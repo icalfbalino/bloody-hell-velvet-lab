@@ -28,7 +28,7 @@ priv fn parse_tui_args(args: Vec<str>) -> TuiCliAction {
 }
 
 priv fn tui_help_text() -> str {
-    "Velvet Pulse TUI — Interactive Blood Docs Reader\nUsage: vp-tui [--cache-dir <path>] [--help]\n\nKeys: j/k/PgUp/PgDn/g/G scroll  / or Ctrl+K search  1..6 tabs  b rail\n      m bookmark  d done  n notes  r run  [/] prev/next  p preview  o drawer\n      C channel  S sync  W diff  ? help  Tab focus  Esc close  q / Ctrl+C quit\n"
+    "Bloody Hell Docs TUI — Interactive Blood Docs Reader\nUsage: vp-tui [--cache-dir <path>] [--help]\n\nKeys: j/k/PgUp/PgDn/g/G scroll  / or Ctrl+K search  1..6 tabs  b rail\n      m bookmark  d done  n notes  r run  [/] prev/next  p preview  o drawer\n      C channel  S sync  W diff  ? help  Tab focus  Esc close  q / Ctrl+C quit\n"
 }
 
 pub fn main() -> u8 {
@@ -61,7 +61,7 @@ pub fn main() -> u8 {
                 if cache_dir.is_empty() { vp.core.cache_root() } else { cache_dir }
             },
         }
-        let config = tui.RunConfig { title: "Velvet Pulse — Blood Docs" }
+        let config = tui.RunConfig { title: "Bloody Hell Docs — Blood Learning Companion" }
         let rt = tui.Runtime.new<Msg>(120, 36, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
         let wake = terminal.WakeChannel.open()
         defer terminal.WakeChannel.close(move wake)

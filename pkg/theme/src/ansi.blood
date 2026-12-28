@@ -211,7 +211,7 @@ pub fn specimen(mode: ColorMode) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str(stamp("BLOOD", mode))
     out.push_str("  ")
-    out.push_str(heading("VELVET PULSE THEME SPECIMEN", mode))
+    out.push_str(heading("BLOODY HELL DOCS THEME SPECIMEN", mode))
     out.push_str("  ")
     out.push_str(badge_muted("v0.0.25", mode))
     out.push_byte('\n')

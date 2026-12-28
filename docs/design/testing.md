@@ -1,4 +1,4 @@
-# Velvet Pulse Testing & Verification Strategy
+# Bloody Hell Docs Testing & Verification Strategy
 
 Four-layer, Blood-idiomatic verification pyramid leveraging typed-effect fake layers, built-in formal verification (`pkg/verify`), headless UI testing, and tagged E2E suites.
 
@@ -111,4 +111,4 @@ Models the learning state invariants against all user transitions:
 | **Live Sync Smoke** | `blood test --tag network` | Live sparse-checkout succeeds |
 | **Theme Preview (Visual)** | `blood run vp.cli.main -- theme` | Crimson stamps, hex swatches, `.tk-*` code, stippled bar |
 | **NoColor Invariant** | `blood run vp.cli.main -- theme --no-color` | Plain text with zero `0x1b` ESC bytes |
-| **WSL2 Parity** | Same checks inside `/mnt/c/icalfbalino/lab-velvet-pulse` | Matches Windows pass count identically |
+| **WSL2 Parity** | Same checks inside the WSL2 checkout directory (e.g. `/mnt/c/icalfbalino/bloody-hell-velvet-lab`) | Matches Windows pass count identically |

@@ -4,12 +4,12 @@ Installed Windows SDKs: 10.0.19041.0, 10.0.26100.0, 10.0.28000.0
 blood pkg fetch: 18 verified dependencies (ui: 13 c_sources, 20 libs)
 blood check:     ok: check (all 5 packages)
 blood lint:      exit 0 (0 errors, 0 warnings; 2 pre-existing vp.theme advice notes)
-unit/headless/zero-alloc: 55/55 passed (executed=33, cached=22, refused=0)
+unit/headless/zero-alloc: 57/57 passed (executed=57, cached=0, refused=0)
 e2e (@tag("e2e")):        6/6 passed (Core + CLI + TUI + live vp.gui)
 snapshot (@tag("snapshot")): 1/1 passed
 
 === blood run vp.gui.main -- --help ===
-Velvet Pulse GUI — Native Blood Docs Desktop Reader
+Bloody Hell Docs GUI — Native Blood Docs Desktop Reader
 Usage: vp-gui [--cache-dir <path>] [--help]
 
 Keys: j/k move  Enter open  / or Ctrl+K search  1..6 tabs  b rail
@@ -18,10 +18,10 @@ Keys: j/k move  Enter open  / or Ctrl+K search  1..6 tabs  b rail
 (exit=0)
 
 === blood build vp.gui.main PE VersionInfo ===
-ProductName     : Velvet Pulse
+ProductName     : Bloody Hell Docs
 FileDescription : Blood Docs & Learning Companion
-CompanyName     : Velvet Pulse
-LegalCopyright  : Copyright (c) 2026 Velvet Pulse
+CompanyName     : Bloody Hell Docs
+LegalCopyright  : Copyright (c) 2026 Bloody Hell Docs
 FileVersion     : 0.1.0
 ProductVersion  : 0.1.0
 (BUILD_HELP_EXIT=0)

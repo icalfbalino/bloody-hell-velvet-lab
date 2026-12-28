@@ -1,4 +1,4 @@
-Velvet Pulse TUI — Interactive Blood Docs Reader
+Bloody Hell Docs TUI — Interactive Blood Docs Reader
 Usage: vp-tui [--cache-dir <path>] [--help]
 
 Keys: j/k/PgUp/PgDn/g/G scroll  / or Ctrl+K search  1..6 tabs  b rail

@@ -1,4 +1,4 @@
-# Velvet Pulse Roadmap
+# Bloody Hell Docs Roadmap
 
 ## Locked Design Decisions
 
@@ -60,4 +60,34 @@ Specs: [architecture.md](./docs/design/architecture.md) · [ui-theme.md](./docs/
 - Built Editorial 2-Pane desktop reader (`260px` Left Rail with `3px` crimson tab rule + auto-collapse `< 860pt`, Reader Canvas with Blood-only crimson gutter, on-demand Bottom Drawer for Runner Output/Preview & Notes, and Search/Diff/Help modals) using `v.row_at`/`v.col_at` (`apps/gui/src/view.blood`).
 - Wired live `ui.app.run` entrypoint with `--cache-dir` & `--help` validation (`apps/gui/src/main.blood`).
 - Added Layer 3 headless `ui.Scene` + `ui.FakeShell` + `ui.OutlineText`, zero-alloc warm redraw (`std.perf.heap_allocs()`), `ui.Window.headless(.Dark)`, and Layer 4 `@tag("e2e")` tests (`apps/gui/src/gui_tests.blood`).
-- **Verified (Windows Native D3D12 + WSL2 Ubuntu 22.04):** Both platforms pass full 5-package `blood check`, `blood lint` (`0` errors/warnings), `55/55` unit/formal/headless tests (incl. zero-alloc warm redraw), and `6/6` live `@tag("e2e")` tests. Windows native `blood build vp.gui.main` and `blood run vp.gui.main -- --help` verified with Windows 11 SDK (`10.0.26100.0` / `10.0.28000.0`) embedding exact PE `VERSIONINFO` (`Velvet Pulse`, `0.1.0`); WSL2 `blood build vp.gui.main --dev --symbols` verified (`ELF 64-bit with debug_info`).
+- **Verified (Windows Native D3D12 + WSL2 Ubuntu 22.04):** Both platforms pass full 5-package `blood check`, `blood lint` (`0` errors/warnings), `57/57` unit/formal/headless tests (incl. zero-alloc warm redraw), and `6/6` live `@tag("e2e")` tests (`1/1` snapshot test verified on Windows). Windows native `blood build vp.gui.main` and `blood run vp.gui.main -- --help` verified with Windows 11 SDK (`10.0.26100.0` / `10.0.28000.0`) embedding exact PE `VERSIONINFO` (`Bloody Hell Docs`, `0.1.0`); WSL2 `blood build vp.gui.main --dev --symbols` verified (`ELF 64-bit with debug_info`).
+
+---
+
+## Planned Future Phases (v0.2+ — Not Yet Executed)
+
+Design specification drafted in the session plan artifact (`v0_2_plus_plan.md`) — awaiting approval before implementation.
+
+### Phase 4.5 — Legal Hygiene, Test Pyramid Completion & `v0.1.0` Release Prep (Planned)
+- Add repository `LICENSE`, `THIRD-PARTY-NOTICES.md` (covering compiled binary distribution notices from Blood `v0.0.25`), and `CHANGELOG.md` for `v0.1.0`.
+- Add Layer 4 `@tag("network")` live sparse-checkout smoke test in `pkg/core/src/e2e_tests.blood` against `https://github.com/anomalyco/blood.git` (`v0.0.25`).
+- Add `Debug vp.gui (WSL2)` launch & build tasks in `.vscode/launch.json` and `.vscode/tasks.json`.
+- Resolve the 2 pre-existing `vp.theme` lint advice notes (`large_copy_struct` on `Metrics`, `bool_param_flag` on `paint_fg_bg`) for strictly `0` `blood lint` findings.
+
+### Phase 5 — `vp.gui` Polish, Async Workers, Rich Syntax & Navigation Parity (`v0.2.0`, Planned)
+- Non-blocking Sync & Sandbox Runner via `std.tasks` + `Channel` + `ui.app.Runner` / `cmds.after` timer polling with loading/cancel UI.
+- Pure-Blood token-level syntax lexer in `vp.core` (`BloodTokenKind` mapped in `vp.gui` to `vp.theme.SyntaxToken`, preserving `vp.core`'s zero-theme dependency rule) plus richer Markdown block/inline rendering (lists, blockquotes, tables, inline code) while keeping warm redraws zero-alloc.
+- Resize & list optimizations (`v.vp()`, `v.col_rev`/`v.list`), programmatic `scroll_to` (using `ui.engine.units(pt)`) for symbol/snippet jumps, keyboard scrolling (`j`/`k`/`PgUp`/`PgDn`), and Copy snippet action.
+- Original Bloody Hell Docs Windows `.ico` icon wired via `windows: Windows { icon: ... }` in `apps/gui/package.blood` (no upstream Blood logo reuse).
+- GUI regression tests covering layout, UTF-8 boundaries, scroll jumps, and async worker state transitions.
+
+### Phase 6 — CI/CD Matrix & Automated Release Packaging (Planned)
+- GitHub Actions CI matrix (`ubuntu-latest` + `windows-latest` with Windows 11 SDK, LLVM/Clang, and SHA-256 verified Blood toolchain) running `blood check`, `blood lint`, unit/formal/headless tests, `@tag("e2e")`, and smoke builds.
+- Scheduled weekly `@tag("network")` smoke workflow.
+- Tag-triggered `v*` Release workflow packaging `vp-cli`, `vp-tui`, `vp-gui`, `LICENSE`, `THIRD-PARTY-NOTICES.md`, and `SHA256SUMS.txt`.
+
+### Phase 7 — Learning Companion Expansions (Optional Backlog)
+- Edit-before-run interactive playground inside the bottom drawer.
+- Document Table of Contents (TOC) panel & relative cross-document link navigation (`docs/*.md`).
+- `vp export` / `vp import` for backing up or syncing learning state and Markdown notes between Windows and WSL2.
+- Guided *Bloodlings*-style progressive exercises verified through `Sandbox`.

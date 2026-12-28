@@ -1,4 +1,4 @@
-   BLOOD   VELVET PULSE   release-tag   SYNC REQUIRED (v0.0.25)                                S sync · W diff · ? help
+   BLOOD   BLOODY HELL DOCS   release-tag   SYNC REQUIRED (v0.0.25)                            S sync · W diff · ? help
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  ▸ALL G R M * N             │ snippet finished
  ────────────────────────── │   guide   Guide: overview                                                 blk 0/2 · r run

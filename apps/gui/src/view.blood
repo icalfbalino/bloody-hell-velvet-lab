@@ -530,7 +530,7 @@ priv fn draw_app(s: GuiState, mut v: ui.View<Msg>) {
                 v.row("hdr-left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                     v.text_box("hdr-stamp", "BLOOD", .Hug, .Hug, st_stamp)
                     if !compact {
-                        v.text_box("hdr-wordmark", "VELVET PULSE", .Hug, .Hug, st_wordmark)
+                        v.text_box("hdr-wordmark", "BLOODY HELL DOCS", .Hug, .Hug, st_wordmark)
                     }
                     v.button_box("hdr-channel", s.channel_label, .Hug, .Hug, st_badge, .ToggleChannel)
                     if s.status_is_warn {

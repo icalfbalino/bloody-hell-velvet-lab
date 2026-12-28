@@ -78,6 +78,7 @@ test "parse_gui_args validates help, cache-dir, and bogus args" {
     assert parse_gui_args(["--cache-dir", "/tmp/vp"]) is .Launch { cache_dir: "/tmp/vp" }
     assert parse_gui_args(["--cache-dir"]) is .BadArg { .. }
     assert parse_gui_args(["--bogus"]) is .BadArg { .. }
+    assert gui_help_text().contains("Bloody Hell Docs GUI")
 }
 
 test "gui renders editorial 2-pane layout at 1280x820 with 260px rail" {

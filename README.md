@@ -1,4 +1,4 @@
-# Velvet Pulse (`lab-velvet-pulse`)
+# Bloody Hell Docs (`bloody-hell-velvet-lab`)
 
 Personal cross-platform (**Windows native + WSL2 Ubuntu 22.04**) CLI, TUI, and native GPU desktop GUI documentation browser and learning companion for the [Blood](https://blood-lang.org/) programming language.
 
@@ -35,8 +35,8 @@ Pinned toolchain: **`0.0.25`** in [workspace.blood](./workspace.blood) (18 verif
 
 Upstream mirror files, symbol cache, and personal learning state are never stored inside this repository:
 
-- **Windows:** `%LOCALAPPDATA%\velvet-pulse\` (`mirror\`, `state.json`, `symbols.json`)
-- **WSL2 / Linux:** `$XDG_CACHE_HOME/velvet-pulse/` or `~/.cache/velvet-pulse/` (`mirror/`, `state.json`, `symbols.json`)
+- **Windows:** `%LOCALAPPDATA%\bloody-hell-docs\` (`mirror\`, `state.json`, `symbols.json`)
+- **WSL2 / Linux:** `$XDG_CACHE_HOME/bloody-hell-docs/` or `~/.cache/bloody-hell-docs/` (`mirror/`, `state.json`, `symbols.json`)
 
 If `state.json` is corrupted on disk, `vp.core` preserves it as `state.json.bak` before initializing a clean default state.
 
@@ -212,3 +212,11 @@ Blood's `--symbols` flag emits DWARF line info on Linux x86-64 (not native Windo
 - **`I/O errno 11 (Resource temporarily unavailable): verify ... d3d12_win.c` after upgrading Windows SDK:** Clear stale pre-SDK object depfiles via `blood cache prune --max-gb 0 && blood pkg fetch`, then re-run `blood test`.
 - **`missing package provenance receipt` on WSL2:** Run `blood pkg fetch` inside WSL2 with `~/.blood/bin` on `PATH`.
 - **No colors in CLI output (`TERM=dumb`):** Pass `--truecolor` or `--ansi256` (or run inside Windows Terminal).
+
+---
+
+## Unofficial Project & Licensing Notice
+
+- Bloody Hell Docs (`bloody-hell-velvet-lab`) is an independent, unofficial personal/community project and is **not affiliated with, endorsed by, or sponsored by Anomaly** or the official Blood programming language project.
+- Upstream [Blood](https://github.com/anomalyco/blood) is licensed under the **MIT License** (`Copyright (c) 2026 Anomaly`). Bloody Hell Docs fetches upstream documentation into your local user cache at runtime and does **not** redistribute upstream Blood source code or docs in this repository.
+- The dark editorial palette in `vp.theme` is inspired by [blood-lang.org](https://blood-lang.org/) using native OS fonts and original Blood source code. Compiled release binaries will bundle the required upstream third-party attribution notices (`THIRD-PARTY-NOTICES.md`, planned for Phase 4.5).

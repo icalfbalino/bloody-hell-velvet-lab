@@ -1,71 +1,27 @@
 === vp bogus --no-color ===
-vp-cli-audit.exe : unknown command: bogus (try: help, theme, sync, list, read, search, diff, run, bookmark, progress, 
-note)
-At line:78 char:13
-+     $res = (& $cliExe --cache-dir $cacheDir @c 2>&1 | Out-String).Rep ...
-+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (unknown command...progress, note):String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+unknown command: bogus (try: help, theme, sync, list, read, search, diff, run, bookmark, progress, note)
 (exit=2)
 
 === vp theme --bad --no-color ===
-vp-cli-audit.exe : unexpected theme argument: --bad
-At line:78 char:13
-+     $res = (& $cliExe --cache-dir $cacheDir @c 2>&1 | Out-String).Rep ...
-+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (unexpected theme argument: --bad:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+unexpected theme argument: --bad
 (exit=2)
 
 === vp diff extra --no-color ===
-vp-cli-audit.exe : unexpected diff argument: extra
-At line:78 char:13
-+     $res = (& $cliExe --cache-dir $cacheDir @c 2>&1 | Out-String).Rep ...
-+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (unexpected diff argument: extra:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+unexpected diff argument: extra
 (exit=2)
 
 === vp read --bad --no-color ===
-vp-cli-audit.exe : unknown read flag: --bad
-At line:78 char:13
-+     $res = (& $cliExe --cache-dir $cacheDir @c 2>&1 | Out-String).Rep ...
-+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (unknown read flag: --bad:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+unknown read flag: --bad
 (exit=2)
 
 === vp search --bad q --no-color ===
-vp-cli-audit.exe : unknown search flag: --bad
-At line:78 char:13
-+     $res = (& $cliExe --cache-dir $cacheDir @c 2>&1 | Out-String).Rep ...
-+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (unknown search flag: --bad:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+unknown search flag: --bad
 (exit=2)
 
 === vp bookmark a b --no-color ===
-vp-cli-audit.exe : usage: bookmark <doc_id>
-At line:78 char:13
-+     $res = (& $cliExe --cache-dir $cacheDir @c 2>&1 | Out-String).Rep ...
-+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (usage: bookmark <doc_id>:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+usage: bookmark <doc_id>
 (exit=2)
 
 === vp read guide/nonexistent --no-color ===
-vp-cli-audit.exe : doc not found: guide/nonexistent
-At line:78 char:13
-+     $res = (& $cliExe --cache-dir $cacheDir @c 2>&1 | Out-String).Rep ...
-+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (doc not found: guide/nonexistent:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+doc not found: guide/nonexistent
 (exit=1)
-

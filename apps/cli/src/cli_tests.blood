@@ -150,7 +150,8 @@ test "banner and theme specimen in no_color emit zero escapes" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Git.CliFake, BloodCli.CliFake, Sandbox.CliFake } {
         let banner = execute_cmd(.Banner, "/vp", .NoColor)
         assert banner.exit_code == 0
-        assert banner.stdout.contains("VELVET PULSE")
+        assert banner.stdout.contains("BLOODY HELL DOCS")
+        assert banner.stdout.contains("Bloody Hell Docs")
         assert banner.stdout.contains("--bookmarked")
         assert banner.stdout.contains("--unread")
         assert banner.stdout.contains("--timeout-ms")
@@ -159,6 +160,7 @@ test "banner and theme specimen in no_color emit zero escapes" {
         let spec = execute_cmd(.ThemeSpecimen, "/vp", .NoColor)
         assert spec.exit_code == 0
         assert spec.stdout.contains("[BLOOD]")
+        assert spec.stdout.contains("BLOODY HELL DOCS THEME SPECIMEN")
         assert !has_esc(spec.stdout)
     }
 }

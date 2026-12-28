@@ -393,7 +393,7 @@ priv fn render_banner(cache_dir: str, mode: vp.theme.ColorMode) -> str needs { s
     let status = vp.core.check_startup(cache_dir, state)
     let catalog = vp.core.build_catalog(cache_dir)
     let counts = vp.core.progress_counts(state, catalog)
-    let stamp = vp.theme.stamp("VELVET PULSE", mode)
+    let stamp = vp.theme.stamp("BLOODY HELL DOCS", mode)
     let title = vp.theme.heading(vp.core.app_banner(), mode)
     let ch_badge = vp.theme.badge_muted(vp.core.channel_label(vp.core.state_channel(state)), mode)
     let pill = startup_pill(status, mode)

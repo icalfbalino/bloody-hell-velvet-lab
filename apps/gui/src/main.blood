@@ -28,7 +28,7 @@ priv fn parse_gui_args(args: Vec<str>) -> GuiCliAction {
 }
 
 priv fn gui_help_text() -> str {
-    "Velvet Pulse GUI — Native Blood Docs Desktop Reader\nUsage: vp-gui [--cache-dir <path>] [--help]\n\nKeys: j/k move  Enter open  / or Ctrl+K search  1..6 tabs  b rail\n      m bookmark  d done  n notes (Ctrl+S save)  r run  [/] prev/next\n      p preview  o drawer  C channel  S sync  W diff  ? help  Esc close  Ctrl+Q quit\n"
+    "Bloody Hell Docs GUI — Native Blood Docs Desktop Reader\nUsage: vp-gui [--cache-dir <path>] [--help]\n\nKeys: j/k move  Enter open  / or Ctrl+K search  1..6 tabs  b rail\n      m bookmark  d done  n notes (Ctrl+S save)  r run  [/] prev/next\n      p preview  o drawer  C channel  S sync  W diff  ? help  Esc close  Ctrl+Q quit\n"
 }
 
 pub fn main() -> u8 {
@@ -60,7 +60,7 @@ pub fn main() -> u8 {
         }
         let state = init_gui_state(cache_dir)
         ui.app.run(
-            "Velvet Pulse — Blood Docs",
+            "Bloody Hell Docs — Blood Learning Companion",
             1280.0,
             820.0,
             move state,

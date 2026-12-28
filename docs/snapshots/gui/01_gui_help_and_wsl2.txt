@@ -1,5 +1,5 @@
 === vp-gui --help (WSL2 Ubuntu 22.04) ===
-Velvet Pulse GUI — Native Blood Docs Desktop Reader
+Bloody Hell Docs GUI — Native Blood Docs Desktop Reader
 Usage: vp-gui [--cache-dir <path>] [--help]
 
 Keys: j/k move  Enter open  / or Ctrl+K search  1..6 tabs  b rail
@@ -8,15 +8,15 @@ Keys: j/k move  Enter open  / or Ctrl+K search  1..6 tabs  b rail
 (exit=0)
 
 === Build Artifact ===
-/tmp/vp-gui-wsl: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, with debug_info, not stripped
+/tmp/vp-gui-wsl: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, BuildID[sha1]=8a0a50f010f7ba32e40c2bb7a17192eb2e6b8ecd, with debug_info, not stripped
 
 === WSL2 Test Results ===
 blood check: ok: check (all 5 packages)
 blood lint:  exit 0 (0 errors, 0 warnings; 2 pre-existing vp.theme advice notes)
-unit/headless/zero-alloc: 55/55 passed (incl. 6 vp.gui tests)
+unit/headless/zero-alloc: 57/57 passed (executed=57, cached=0, refused=0)
 e2e (@tag("e2e")):        6/6 passed (incl. live vp.gui E2E)
 
 === Windows Native D3D12 Link Prerequisite ===
-Current machine SDK: 10.0.19041.0 (1-arg C vtable for GetCPUDescriptorHandleForHeapStart)
-Blood v0.0.25 pkg/ui/win/d3d12_win.c requires Windows 11 SDK 10.0.22621+ / 10.0.26100+
-Install command: winget install Microsoft.WindowsSDK.10.0.26100
+Blood v0.0.25 pkg/ui/win/d3d12_win.c requires Windows 11 SDK 10.0.22621+ (verified with 10.0.26100.0 / 10.0.28000.0).
+Older 10.0.19041.0 fails C compilation (1-arg C vtable for GetCPUDescriptorHandleForHeapStart).
+Install command (if needed): winget install --id Microsoft.WindowsSDK.10.0.28000 --exact --source winget

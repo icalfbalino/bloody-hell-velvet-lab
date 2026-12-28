@@ -1,6 +1,6 @@
-# Velvet Pulse Architecture
+# Bloody Hell Docs Architecture
 
-End-to-end architecture specification for **Velvet Pulse** (`lab-velvet-pulse`), a personal cross-platform (Windows native + WSL2 Ubuntu 22.04) CLI, TUI, and GUI documentation browser and learning companion for the [Blood](https://blood-lang.org/) programming language.
+End-to-end architecture specification for **Bloody Hell Docs** (`bloody-hell-velvet-lab`), a personal cross-platform (Windows native + WSL2 Ubuntu 22.04) CLI, TUI, and GUI documentation browser and learning companion for the [Blood](https://blood-lang.org/) programming language.
 
 Pinned toolchain: Blood `v0.0.25`.
 
@@ -29,7 +29,7 @@ flowchart TB
     end
 
     subgraph External["Host Storage & Toolchains (Outside Git)"]
-        CACHE["User Cache\n%LOCALAPPDATA%\\velvet-pulse\\\n~/.cache/velvet-pulse/"]
+        CACHE["User Cache\n%LOCALAPPDATA%\\bloody-hell-docs\\\n~/.cache/bloody-hell-docs/"]
         MIRROR["Git Sparse Mirror\nanomalyco/blood (v0.0.25 / HEAD)"]
         BLOOD["Local blood CLI\n(guide, map, check, test, run)"]
     end
@@ -291,9 +291,9 @@ pub struct LearningState {
 - **Atomic writes:** Phase 1 updates `save_state` to use `std.sys.Fs.write_atomic` (temp file + rename) so sudden crashes never corrupt `state.json`.
 - **Schema evolution:** `schema_version` enables explicit migration guards when future fields are added.
 - **OS-aware cache directory** resolved via `std.os.target()`:
-  - **Windows:** `%LOCALAPPDATA%\velvet-pulse\` (`mirror\`, `state.json`, `index-cache.json`)
-  - **Linux / WSL2:** `$XDG_CACHE_HOME/velvet-pulse/` or `$HOME/.cache/velvet-pulse/` (`mirror/`, `state.json`, `index-cache.json`)
-- **Zero repo pollution:** Upstream mirror files and personal state never live inside `lab-velvet-pulse`.
+  - **Windows:** `%LOCALAPPDATA%\bloody-hell-docs\` (`mirror\`, `state.json`, `index-cache.json`)
+  - **Linux / WSL2:** `$XDG_CACHE_HOME/bloody-hell-docs/` or `$HOME/.cache/bloody-hell-docs/` (`mirror/`, `state.json`, `index-cache.json`)
+- **Zero repo pollution:** Upstream mirror files and personal state never live inside `bloody-hell-velvet-lab`.
 
 ---
 

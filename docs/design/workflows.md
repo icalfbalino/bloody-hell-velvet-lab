@@ -1,6 +1,6 @@
-# Velvet Pulse End-to-End Workflows
+# Bloody Hell Docs End-to-End Workflows
 
-Operational flows, sequence diagrams, state transitions, error paths, and safety invariants across all **Velvet Pulse** surfaces (CLI, TUI, GUI).
+Operational flows, sequence diagrams, state transitions, error paths, and safety invariants across all **Bloody Hell Docs** surfaces (CLI, TUI, GUI).
 
 ---
 
@@ -16,7 +16,7 @@ sequenceDiagram
     participant Fs as std.sys.Fs
     participant Cli as BloodCli
 
-    User->>App: Launch Velvet Pulse
+    User->>App: Launch Bloody Hell Docs
     App->>Core: load_startup_context(cache_dir)
     Core->>Fs: read state.json (if missing -> default_state)
     Core->>Cli: version() -> e.g. "0.0.25"

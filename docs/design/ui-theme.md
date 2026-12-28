@@ -1,4 +1,4 @@
-# Velvet Pulse UI Theme & Design System
+# Bloody Hell Docs UI Theme & Design System
 
 Visual design system, exact color palette, typography, syntax highlighting tokens, layout wireframes, and keybinding map derived directly from [https://blood-lang.org/](https://blood-lang.org/).
 
@@ -66,7 +66,7 @@ Mirrors the `.tk-*` syntax highlighter classes from `https://blood-lang.org/`:
 
 ## 4. Typography, Spacing & Geometry (`vp.theme.Metrics`)
 
-- **GUI Wordmark:** `"Anton"`, Impact, sans-serif (condensed uppercase `BLOOD` / `VELVET PULSE`).
+- **GUI Wordmark:** `"Anton"`, Impact, sans-serif (condensed uppercase `BLOOD` / `BLOODY HELL DOCS`).
 - **GUI Headings (`h2`):** `"OpenMono Cond"`, `"IBM Plex Mono"`, monospace; uppercase, weight `500`, `letter-spacing: 0.04em`.
 - **Body & Code:** `"OpenMono Kinky"`, `"IBM Plex Mono"`, ui-monospace, Menlo, monospace; `15–16px`, `line-height: 1.65`.
   - **Prose:** ligatures OFF (`calt = 0`).
@@ -81,7 +81,7 @@ Mirrors the `.tk-*` syntax highlighter classes from `https://blood-lang.org/`:
 
 ## 5. Signature Components
 
-1. **Crimson Rubber-Stamp Badge:** `#0a0a0a` bold text punched out of `#dc1f3a` background (e.g., ` BLOOD `, ` VELVET PULSE `, ` SYNCED `). In `NoColor` mode renders as `[LABEL]`.
+1. **Crimson Rubber-Stamp Badge:** `#0a0a0a` bold text punched out of `#dc1f3a` background (e.g., ` BLOOD `, ` BLOODY HELL DOCS `, ` SYNCED `). In `NoColor` mode renders as `[LABEL]`.
 2. **Muted Metadata Pill:** `#a2a2a2` text on `#242424` (e.g., ` v0.0.25 `, ` release-tag `).
 3. **Stippled Learning Progress Bar:**
    - GUI: gradient `#b8162e -> #dc1f3a -> #e8324c` with 1px stipple pattern over `#202020` track.
@@ -97,7 +97,7 @@ Mirrors the `.tk-*` syntax highlighter classes from `https://blood-lang.org/`:
 
 ```text
 +----------------------------------------------------------------------------------+
-| [BLOOD] VELVET PULSE   [v0.0.25]   release-tag           SYNC (S)  DIFF (W)  ?   |
+| [BLOOD] BLOODY HELL DOCS  [v0.0.25]  release-tag        SYNC (S)  DIFF (W)  ?    |
 +----------------------------+-----------------------------------------------------+
 | ALL  ▸ GUIDE  REPO  MAP    | ! DRIFT: installed v0.0.26 != synced v0.0.25 [S]    |
 | -------------------------- +-----------------------------------------------------+

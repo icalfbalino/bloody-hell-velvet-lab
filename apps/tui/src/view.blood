@@ -501,7 +501,7 @@ priv fn draw_app(mut s: AppState, mut v: tui.View<Msg>) {
                 v.row(tui.Box { gap: 1 }) { mut v =>
                     v.badge(" BLOOD ", stamp_style())
                     if !compact {
-                        v.text("VELVET PULSE", heading_text_opts())
+                        v.text("BLOODY HELL DOCS", heading_text_opts())
                     }
                     v.box_keyed("hdr-channel", tui.Box {}) { mut v =>
                         v.badge(" ${ch_lbl} ", badge_style())

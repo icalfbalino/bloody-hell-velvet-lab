@@ -4,10 +4,10 @@ Package {
     entry: "vp.gui.main"
     ffi: Ffi {}
     windows: Windows {
-        product: "Velvet Pulse"
+        product: "Bloody Hell Docs"
         description: "Blood Docs & Learning Companion"
-        company: "Velvet Pulse"
-        copyright: "Copyright (c) 2026 Velvet Pulse"
+        company: "Bloody Hell Docs"
+        copyright: "Copyright (c) 2026 Bloody Hell Docs"
     }
     deps: [
         Dep { name: "vp.core" }

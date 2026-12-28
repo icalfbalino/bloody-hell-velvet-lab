@@ -113,6 +113,7 @@ test "no_color mode emits zero escape bytes" {
     assert !has_esc(progress_bar(3, 6, 10, .NoColor))
     assert !has_esc(tab_bar(tabs, 1, .NoColor))
     assert !has_esc(specimen(.NoColor))
+    assert specimen(.NoColor).contains("BLOODY HELL DOCS THEME SPECIMEN")
 }
 
 test "truecolor and ansi256 emit expected sgr codes" {

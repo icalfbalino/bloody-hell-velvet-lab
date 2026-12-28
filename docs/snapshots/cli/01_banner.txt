@@ -1,5 +1,5 @@
-[VELVET PULSE]  [release-tag]  SYNC REQUIRED (v0.0.25)
-Velvet Pulse — Blood Docs & Learning Companion (v0.1.0)
+[BLOODY HELL DOCS]  [release-tag]  SYNC REQUIRED (v0.0.25)
+Bloody Hell Docs — Blood Docs & Learning Companion (v0.1.0)
 ────────────────────────────────────────────────────────────
 Progress: ░░░░░░░░░░░░░░░░░░░░░░░░ 0/28
 ────────────────────────────────────────────────────────────

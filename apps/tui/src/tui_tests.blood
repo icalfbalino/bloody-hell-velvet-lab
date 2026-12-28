@@ -68,7 +68,8 @@ test "tui renders editorial 2-pane layout at 120x36" {
         let app = tui.TestApp.new<Msg>(120, 36)
         let _ = app.draw { mut v => draw_app(mut s, mut v) }
         assert app.contains("BLOOD")
-        assert app.contains("VELVET PULSE")
+        assert app.contains("BLOODY HELL DOCS")
+        assert tui_help_text().contains("Bloody Hell Docs TUI")
         assert app.contains("PROGRESS")
         assert app.contains("Guide: overview")
     }
@@ -394,7 +395,7 @@ test "tui renders cleanly in monochrome TestApp" {
         for r in 0u64..30u64 {
             assert !terminal.has_term_hazard(app.row(r))
         }
-        assert app.contains("VELVET PULSE")
+        assert app.contains("BLOODY HELL DOCS")
     }
 }
 
