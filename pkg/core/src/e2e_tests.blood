@@ -90,6 +90,7 @@ test "e2e real Git.Live sparse-checkout and diff against local fixture" {
         Git.clone_sparse(origin_url, mirror, "v0.0.25")?
         let c1 = Git.rev_parse_head(mirror)?
         assert !c1.is_empty()
+        assert std.sys.Fs.exists(std.path.join(mirror, "UPGRADE.md"))?
         assert std.sys.Fs.exists(std.path.join(mirror, "docs/intro.md"))?
         assert std.sys.Fs.exists(std.path.join(mirror, "pkg/sample/README.md"))?
         assert !(std.sys.Fs.exists(std.path.join(mirror, "compiler/ignored.txt")) ?? false)

@@ -226,3 +226,26 @@ test "verify markdown extractor totality property" {
         headings.len() <= 6 && blocks.len() <= 4
     }
 }
+
+test "verify parse_map_sigs totality and non-empty names" {
+    let opts = verify.TrialOptions {
+        seed: 303,
+        trials: 100,
+        shrink_replays: 64,
+        replay: "",
+        regress: [],
+        name: "parse_map_sigs_totality",
+    }
+    verify.property(opts) { mut t =>
+        let raw = t.ascii(64)
+        let sample = "std/fake.blood:\n  pub fn ${raw}\n  impl Foo\n"
+        let syms = parse_map_sigs(sample, "map/std.fake")
+        let valid = true
+        for sym in syms {
+            if sym.name.is_empty() {
+                valid = false
+            }
+        }
+        valid
+    }
+}

@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "blood build vp.cli (WSL2 debug)",
+      "type": "shell",
+      "command": "mkdir -p build/debug && PATH=\"$HOME/.blood/bin:$PATH\" blood build vp.cli.main --dev --symbols -o build/debug/vp-cli",
+      "problemMatcher": []
+    },
+    {
+      "label": "blood build vp.tui (WSL2 debug)",
+      "type": "shell",
+      "command": "mkdir -p build/debug && PATH=\"$HOME/.blood/bin:$PATH\" blood build vp.tui.main --dev --symbols -o build/debug/vp-tui",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -52,7 +52,222 @@ priv fn title_from_rel_path(rel_path: str) -> str {
 }
 
 priv fn curated_map_targets() -> Vec<str> {
-    ["std.text", "std.bytes", "std.sys", "std.json", "std.path", "std.num"]
+    [
+        "std.text",
+        "std.bytes",
+        "std.sys",
+        "std.json",
+        "std.path",
+        "std.num",
+        "std.sync",
+        "std.time",
+        "fuzzy",
+        "md",
+        "vp.core",
+        "vp.theme",
+    ]
+}
+
+priv fn strip_sig_prefix(trimmed: str) -> Option<str> {
+    if !trimmed.starts_with("pub ") {
+        return .None
+    }
+    let prefixes: Vec<str> = [
+        "pub shareable service ",
+        "pub linear struct ",
+        "pub linear enum ",
+        "pub fn ",
+        "pub struct ",
+        "pub enum ",
+        "pub type ",
+        "pub const ",
+        "pub service ",
+        "pub trait ",
+        "pub layer ",
+    ]
+    for p in prefixes {
+        if trimmed.starts_with(p) {
+            let tail: view str = trimmed[p.len()..trimmed.len()]
+            return .Some(tail.to_owned())
+        }
+    }
+    .None
+}
+
+priv fn extract_symbol_name(trimmed: str) -> str {
+    let .Some(rest) = strip_sig_prefix(trimmed) else { return "" }
+    let end: u64 = 0
+    while end < rest.len() {
+        let ch = rest.byte(end)
+        if ch == '(' || ch == '<' || ch == ':' || ch == ' ' || ch == '=' {
+            break
+        }
+        end += 1
+    }
+    if end == 0 {
+        return ""
+    }
+    let name_view: view str = rest[0..end]
+    name_view.to_owned()
+}
+
+/// Parses `blood map --sig` output into structured `SymbolEntry` records.
+pub fn parse_map_sigs(raw: str, doc_id: str) -> Vec<SymbolEntry> {
+    let out: Vec<SymbolEntry> = []
+    let current_file: str = ""
+    for line in raw.lines() {
+        if line.trim().is_empty() {
+            continue
+        }
+        if !line.starts_with(" ") && !line.starts_with("\t") {
+            let header = line.trim()
+            if header.ends_with(":") && header.len() > 1 {
+                let fview: view str = header[0..(header.len() - 1)]
+                current_file = fview.to_owned()
+            }
+            continue
+        }
+        let trimmed = line.trim()
+        if trimmed.starts_with("impl ") {
+            continue
+        }
+        let sym_name = extract_symbol_name(trimmed)
+        if sym_name.is_empty() {
+            continue
+        }
+        out.push(SymbolEntry {
+            doc_id: doc_id.clone(),
+            name: sym_name,
+            signature: trimmed,
+            file: current_file.clone(),
+        })
+    }
+    out
+}
+
+/// Builds or reloads the cached symbol index across `std`, first-party deps, and workspace packages.
+pub fn build_symbol_index(cache_dir: str, force_refresh: bool) -> Vec<SymbolEntry> needs { std.sys.Fs, BloodCli } {
+    let ver: str = try {
+        BloodCli.version()?
+    } catch {
+        std.sys.IoError { .. } => "unknown",
+        ProcessFailure { .. } => "unknown",
+    }
+    let spath = symbol_cache_path(cache_dir)
+    if !force_refresh {
+        if load_symbol_cache(spath) is .Some(cached) && cached.compiler_version == ver && cached.symbols.len() > 0 {
+            return cached.symbols
+        }
+    }
+    let all: Vec<SymbolEntry> = []
+    for target in curated_map_targets() {
+        let raw_opt: Option<str> = try {
+            .Some(BloodCli.map_sigs("${target}.*")?)
+        } catch {
+            std.sys.IoError { .. } => .None,
+            ProcessFailure { .. } => .None,
+        }
+        if raw_opt is .Some(raw) {
+            let parsed = parse_map_sigs(raw, "map/${target}")
+            Vec.append_move(mut all, move parsed)
+        }
+    }
+    all.sort_by { a, b =>
+        let c1 = std.Ord.cmp(a.name, b.name)
+        if c1 != .Equal {
+            c1
+        } else {
+            let c2 = std.Ord.cmp(a.doc_id, b.doc_id)
+            if c2 != .Equal { c2 } else { std.Ord.cmp(a.signature, b.signature) }
+        }
+    }
+    let dedup: Vec<SymbolEntry> = []
+    for sym in all {
+        let dup = if dedup.len() > 0 {
+            let prev = dedup[dedup.len() - 1]
+            prev.doc_id == sym.doc_id && prev.name == sym.name && prev.signature == sym.signature
+        } else {
+            false
+        }
+        if !dup {
+            dedup.push(sym.clone())
+        }
+    }
+    if dedup.len() > 0 {
+        let cache = SymbolCache {
+            schema_version: 1,
+            compiler_version: ver,
+            symbols: dedup.clone(),
+        }
+        let _ = try {
+            save_symbol_cache(spath, cache)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+    }
+    dedup
+}
+
+/// Finds the 0-based line index of the first line containing `symbol_name`.
+pub fn find_line_for_symbol(markdown: str, symbol_name: str) -> u32 {
+    if symbol_name.is_empty() {
+        return 0
+    }
+    let idx: u32 = 0
+    for line in markdown.lines() {
+        if line.contains(symbol_name) {
+            return idx
+        }
+        idx += 1
+    }
+    0
+}
+
+/// Ranks catalog docs and indexed `std`/`pkg` symbols (`title` x4 > `symbol` x3 > `doc_id` x2 > `path/summary` x1).
+pub fn search_with_symbols(catalog: Vec<DocEntry>, symbols: Vec<SymbolEntry>, query: str, limit: u64) -> Vec<SearchHit> {
+    let trimmed = query.trim()
+    if trimmed.is_empty() {
+        return []
+    }
+    let hits = search_catalog(catalog, trimmed, 0)
+    let matcher = fuzzy.Matcher.new(.Smart)
+    for sym in symbols {
+        let best: Option<i64> = .None
+        if matcher.score_only(trimmed, sym.name) is .Some(s) {
+            best = .Some(s * 3)
+        }
+        if matcher.score_only(trimmed, sym.signature) is .Some(s) {
+            let better = match best {
+                .None => true,
+                .Some(cur) => s > cur,
+            }
+            if better {
+                best = .Some(s)
+            }
+        }
+        if best is .Some(score) {
+            hits.push(SearchHit {
+                doc_id: sym.doc_id.clone(),
+                title: sym.name.clone(),
+                match_field: "symbol",
+                snippet: sym.signature.clone(),
+                score,
+            })
+        }
+    }
+    hits.sort_by { a, b =>
+        if a.score != b.score {
+            std.Ord.cmp(b.score, a.score)
+        } else {
+            let c = std.Ord.cmp(a.doc_id, b.doc_id)
+            if c != .Equal { c } else { std.Ord.cmp(a.title, b.title) }
+        }
+    }
+    if limit > 0 && hits.len() > limit {
+        hits.truncate(limit)
+    }
+    hits
 }
 
 /// Builds the merged documentation catalog from `LocalGuide`, `RepoMirror`, and curated `LocalMap`.

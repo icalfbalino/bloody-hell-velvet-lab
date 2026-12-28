@@ -1,14 +1,34 @@
 namespace vp.tui
 
-priv fn parse_cache_dir(args: Vec<str>) -> Option<str> {
+@derive(Eq)
+priv enum TuiCliAction {
+    Launch { cache_dir: str }
+    ShowHelp
+    BadArg { message: str }
+}
+
+priv fn parse_tui_args(args: Vec<str>) -> TuiCliAction {
+    let cache_dir: str = ""
     let i: u64 = 0
     while i < args.len() {
-        if args[i] == "--cache-dir" && i + 1 < args.len() {
-            return .Some(args[i + 1].clone())
+        let arg = args[i]
+        if arg == "--help" || arg == "-h" {
+            return .ShowHelp
+        } else if arg == "--cache-dir" {
+            if i + 1 >= args.len() {
+                return .BadArg { message: "--cache-dir requires a path" }
+            }
+            cache_dir = args[i + 1].clone()
+            i += 2
+        } else {
+            return .BadArg { message: "unknown argument: ${arg} (try: --help or --cache-dir <path>)" }
         }
-        i += 1
     }
-    .None
+    .Launch { cache_dir }
+}
+
+priv fn tui_help_text() -> str {
+    "Velvet Pulse TUI — Interactive Blood Docs Reader\nUsage: vp-tui [--cache-dir <path>] [--help]\n\nKeys: j/k/PgUp/PgDn/g/G scroll  / or Ctrl+K search  1..6 tabs  b rail\n      m bookmark  d done  n notes  r run  [/] prev/next  p preview  o drawer\n      C channel  S sync  W diff  ? help  Tab focus  Esc close  q / Ctrl+C quit\n"
 }
 
 pub fn main() -> u8 {
@@ -22,7 +42,25 @@ pub fn main() -> u8 {
         vp.core.BloodCli.Live,
         vp.core.Sandbox.Live,
     } {
-        let cache_dir = parse_cache_dir(std.os.args()) ?? vp.core.cache_root()
+        let action = parse_tui_args(std.os.args())
+        let cache_dir = match action {
+            TuiCliAction.ShowHelp => {
+                let _ = try {
+                    std.sys.Stdio.write_out(tui_help_text())?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false,
+                }
+                return 0
+            },
+            TuiCliAction.BadArg { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 2
+            },
+            TuiCliAction.Launch { cache_dir } => {
+                if cache_dir.is_empty() { vp.core.cache_root() } else { cache_dir }
+            },
+        }
         let config = tui.RunConfig { title: "Velvet Pulse — Blood Docs" }
         let rt = tui.Runtime.new<Msg>(120, 36, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
         let wake = terminal.WakeChannel.open()

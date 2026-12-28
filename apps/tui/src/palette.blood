@@ -12,7 +12,7 @@ priv fn syntax_color(tok: vp.theme.SyntaxToken) -> tui.Color {
     to_tui_color(vp.theme.syntax_rgb(tok))
 }
 
-priv fn blood_tui_theme() -> tui.Theme {
+priv fn blood_tui_theme(depth: terminal.ColorDepth) -> tui.Theme {
     tui.Theme {
         sunken: role_color(.Ground),
         base: role_color(.Ground),
@@ -30,7 +30,7 @@ priv fn blood_tui_theme() -> tui.Theme {
         danger: tui.InkPen { foreground: role_color(.AlertCrimson), attributes: 0 },
         border: role_color(.Border),
         border_focus: role_color(.HoverBorder),
-        depth: .Truecolor,
+        depth,
         mode: .Dark,
     }
 }

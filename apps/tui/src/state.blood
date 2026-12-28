@@ -7,6 +7,13 @@ priv enum SourceTab {
     Repo
     Map
     Bookmarks
+    Notes
+}
+
+@derive(Copy, Eq)
+priv enum RunnerView {
+    Output
+    Preview
 }
 
 @derive(Copy, Eq)
@@ -38,6 +45,9 @@ priv enum Msg {
     MoveSelection { delta: i32 }
     OpenSelected
     ScrollReader { delta: i32 }
+    ScrollDiff { delta: i32 }
+    JumpReaderTop
+    JumpReaderBottom
     ToggleRail
     ToggleBookmark
     ToggleCompleted
@@ -50,7 +60,9 @@ priv enum Msg {
     SwitchDrawerTab { tab: DrawerTab }
     CycleFocus
     RunFocusedSnippet
+    PrevSnippet
     NextSnippet
+    ToggleRunnerPreview
     TriggerSync
     ToggleChannel
     SaveNote
@@ -65,6 +77,7 @@ priv struct AppState {
     state: vp.core.LearningState
     startup: vp.core.StartupStatus
     catalog: Vec<vp.core.DocEntry>
+    symbols: Vec<vp.core.SymbolEntry>
     active_tab: SourceTab
     filtered_indices: Vec<u64>
     selected_row: u64
@@ -72,20 +85,24 @@ priv struct AppState {
     rail_visible: bool
     narrow_rail_override: bool
     active_doc: Option<vp.core.DocDocument>
+    runnable_blocks: Vec<vp.core.CodeBlock>
     reader_lines: Vec<str>
     reader_scroll: u32
     focused_block: u64
     focus: FocusPane
     drawer_open: bool
     drawer_tab: DrawerTab
+    runner_view: RunnerView
     modal: ActiveModal
     search_input: tui.TextInputState
     search_hits: Vec<vp.core.SearchHit>
     search_cursor: u64
     note_input: tui.TextInputState
+    note_dirty: bool
     last_run: Option<vp.core.RunResult>
     last_run_preview: str
     last_sync: Option<vp.core.SyncReport>
+    diff_scroll: u32
     upgrade_excerpt: str
     status_notice: str
     viewport_cols: u16
@@ -99,7 +116,12 @@ priv fn tab_matches(tab: SourceTab, entry: vp.core.DocEntry, state: vp.core.Lear
         SourceTab.Repo => entry.source is .RepoMirror,
         SourceTab.Map => entry.source is .LocalMap,
         SourceTab.Bookmarks => vp.core.is_bookmarked(state, entry.id),
+        SourceTab.Notes => vp.core.has_note(state, entry.id),
     }
+}
+
+priv fn visible_rail_rows(viewport_rows: u16) -> u32 {
+    if viewport_rows > 11 { (viewport_rows - 11).to_u32() } else { 4 }
 }
 
 priv fn is_rail_shown(s: AppState) -> bool {
@@ -156,10 +178,13 @@ priv fn open_doc_by_index(mut s: AppState, catalog_idx: u64) needs { std.sys.Fs,
     }
     let existing_note = vp.core.get_note(s.state, doc.entry.id) ?? ""
     s.note_input.set_text(existing_note)
+    s.note_dirty = false
+    s.runnable_blocks = vp.core.runnable_blood_blocks(doc)
     s.active_doc = .Some(doc)
     s.reader_lines = lines
     s.reader_scroll = 0
     s.focused_block = 0
+    s.last_run_preview = ""
 }
 
 priv fn find_catalog_index_by_id(catalog: Vec<vp.core.DocEntry>, doc_id: str) -> Option<u64> {
@@ -188,7 +213,7 @@ priv fn refresh_search(mut s: AppState) {
         }
         s.search_hits = hits
     } else {
-        s.search_hits = vp.core.search_catalog(s.catalog, query, 12)
+        s.search_hits = vp.core.search_with_symbols(s.catalog, s.symbols, query, 14)
     }
     if s.search_hits.len() == 0 {
         s.search_cursor = 0
@@ -202,12 +227,14 @@ priv fn init_app_state(cache_dir: str, cols: u16, rows: u16) -> AppState needs {
     let state = vp.core.load_state_or_default(spath)
     let startup = vp.core.check_startup(cache_dir, state)
     let catalog = vp.core.build_catalog(cache_dir)
+    let symbols = vp.core.build_symbol_index(cache_dir, false)
     let upgrade_excerpt = vp.core.read_upgrade_excerpt(vp.core.mirror_dir(cache_dir), 30)
     let app = AppState {
         cache_dir: cache_dir.clone(),
         state,
         startup,
         catalog,
+        symbols,
         active_tab: .All,
         filtered_indices: [],
         selected_row: 0,
@@ -215,20 +242,24 @@ priv fn init_app_state(cache_dir: str, cols: u16, rows: u16) -> AppState needs {
         rail_visible: true,
         narrow_rail_override: false,
         active_doc: .None,
+        runnable_blocks: [],
         reader_lines: [],
         reader_scroll: 0,
         focused_block: 0,
         focus: .Rail,
         drawer_open: false,
         drawer_tab: .Runner,
+        runner_view: .Output,
         modal: .None,
         search_input: tui.TextInputState.single_line(),
         search_hits: [],
         search_cursor: 0,
-        note_input: tui.TextInputState.single_line(),
+        note_input: tui.TextInputState.multiline(),
+        note_dirty: false,
         last_run: .None,
         last_run_preview: "",
         last_sync: .None,
+        diff_scroll: 0,
         upgrade_excerpt,
         status_notice: "",
         viewport_cols: cols,
@@ -309,10 +340,11 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
                 if candidate >= n { n - 1 } else { candidate }
             }
             s.selected_row = next
+            let vis = visible_rail_rows(s.viewport_rows)
             if next.to_u32() < s.rail_scroll {
                 s.rail_scroll = next.to_u32()
-            } else if next.to_u32() >= s.rail_scroll + 16 {
-                s.rail_scroll = next.to_u32() - 15
+            } else if next.to_u32() >= s.rail_scroll + vis {
+                s.rail_scroll = next.to_u32() + 1 - vis
             }
             .Redraw
         },
@@ -326,6 +358,36 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
         Msg.ScrollReader { delta } => {
             let max_scroll = if s.reader_lines.len() > 1 { (s.reader_lines.len() - 1).to_u32() } else { 0 }
             s.reader_scroll = clamp_scroll_step(s.reader_scroll, delta, max_scroll)
+            .Redraw
+        },
+        Msg.ScrollDiff { delta } => {
+            s.diff_scroll = clamp_scroll_step(s.diff_scroll, delta, 200)
+            .Redraw
+        },
+        Msg.JumpReaderTop => {
+            if s.focus is .Rail {
+                s.selected_row = 0
+                s.rail_scroll = 0
+            } else {
+                s.reader_scroll = 0
+            }
+            .Redraw
+        },
+        Msg.JumpReaderBottom => {
+            if s.focus is .Rail {
+                if s.filtered_indices.len() > 0 {
+                    let last = s.filtered_indices.len() - 1
+                    s.selected_row = last
+                    let vis = visible_rail_rows(s.viewport_rows)
+                    if last.to_u32() >= vis {
+                        s.rail_scroll = last.to_u32() + 1 - vis
+                    } else {
+                        s.rail_scroll = 0
+                    }
+                }
+            } else {
+                s.reader_scroll = if s.reader_lines.len() > 1 { (s.reader_lines.len() - 1).to_u32() } else { 0 }
+            }
             .Redraw
         },
         Msg.ToggleRail => {
@@ -372,6 +434,7 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
         },
         Msg.OpenDiff => {
             s.modal = if s.modal is .Diff { .None } else { .Diff }
+            s.diff_scroll = 0
             .Redraw
         },
         Msg.OpenHelp => {
@@ -413,28 +476,48 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
             }
             .Redraw
         },
-        Msg.NextSnippet => {
-            if s.active_doc is .Some(doc) && doc.code_blocks.len() > 0 {
-                s.focused_block = (s.focused_block + 1) % doc.code_blocks.len()
-                s.status_notice = "focused snippet #${s.focused_block}"
+        Msg.PrevSnippet => {
+            if s.runnable_blocks.len() > 0 {
+                let n = s.runnable_blocks.len()
+                s.focused_block = if s.focused_block == 0 { n - 1 } else { s.focused_block - 1 }
+                s.last_run_preview = ""
+                let target_line = s.runnable_blocks[s.focused_block].start_line
+                s.reader_scroll = if target_line > 2 { (target_line - 3).to_u32() } else { 0 }
+                s.status_notice = "focused runnable snippet #${s.focused_block}"
             }
             .Redraw
         },
-        Msg.RunFocusedSnippet => {
-            let req_opt: Option<vp.core.RunRequest> = match s.active_doc {
-                .Some(doc) => {
-                    if doc.code_blocks.len() == 0 {
-                        s.status_notice = "no runnable code blocks in this doc"
-                        .None
-                    } else {
-                        let idx = if s.focused_block < doc.code_blocks.len() { s.focused_block } else { 0 }
-                        .Some(vp.core.build_run_request(doc.code_blocks[idx].source, vp.core.DEFAULT_TIMEOUT_MS))
-                    }
-                },
-                .None => .None,
+        Msg.NextSnippet => {
+            if s.runnable_blocks.len() > 0 {
+                s.focused_block = (s.focused_block + 1) % s.runnable_blocks.len()
+                s.last_run_preview = ""
+                let target_line = s.runnable_blocks[s.focused_block].start_line
+                s.reader_scroll = if target_line > 2 { (target_line - 3).to_u32() } else { 0 }
+                s.status_notice = "focused runnable snippet #${s.focused_block}"
             }
-            let .Some(req) = req_opt else { return .Redraw }
-            let preview = req.wrapped_preview.clone()
+            .Redraw
+        },
+        Msg.ToggleRunnerPreview => {
+            s.runner_view = match s.runner_view {
+                RunnerView.Output => .Preview,
+                RunnerView.Preview => .Output,
+            }
+            s.drawer_open = true
+            s.drawer_tab = .Runner
+            .Redraw
+        },
+        Msg.RunFocusedSnippet => {
+            if s.runnable_blocks.len() == 0 {
+                s.status_notice = "no runnable Blood blocks in this doc"
+                return .Redraw
+            }
+            let idx = if s.focused_block < s.runnable_blocks.len() { s.focused_block } else { 0 }
+            let req = vp.core.build_run_request(s.runnable_blocks[idx].source, vp.core.DEFAULT_TIMEOUT_MS)
+            let preview = if req.wrapped_preview.is_empty() {
+                vp.core.ensure_namespace(req.source)
+            } else {
+                req.wrapped_preview.clone()
+            }
             let run_opt: Option<vp.core.RunResult> = try {
                 .Some(vp.core.Sandbox.execute(req)?)
             } catch {
@@ -452,6 +535,7 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
                 s.last_run = .Some(res)
                 s.drawer_open = true
                 s.drawer_tab = .Runner
+                s.runner_view = .Output
                 s.status_notice = "snippet finished"
             }
             .Redraw
@@ -474,6 +558,7 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
                 s.state = vp.core.load_state_or_default(vp.core.state_path(s.cache_dir))
                 s.startup = vp.core.check_startup(s.cache_dir, s.state)
                 s.catalog = vp.core.build_catalog(s.cache_dir)
+                s.symbols = vp.core.build_symbol_index(s.cache_dir, false)
                 s.upgrade_excerpt = if rep.upgrade_excerpt.is_empty() {
                     vp.core.read_upgrade_excerpt(vp.core.mirror_dir(s.cache_dir), 30)
                 } else {
@@ -482,6 +567,7 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
                 s.last_sync = .Some(rep)
                 rebuild_filtered(mut s)
                 refresh_search(mut s)
+                s.diff_scroll = 0
                 s.modal = .Diff
                 s.status_notice = "sync completed"
             }
@@ -494,6 +580,7 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
             }
             vp.core.set_channel(mut s.state, next)
             persist_state(mut s)
+            s.startup = vp.core.check_startup(s.cache_dir, s.state)
             s.status_notice = "channel set to ${vp.core.channel_label(next)}"
             .Redraw
         },
@@ -502,7 +589,11 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
                 let body = s.note_input.text()
                 let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
                 vp.core.upsert_note(mut s.state, id, body, now_unix)
+                s.note_dirty = false
                 persist_state(mut s)
+                if s.active_tab is .Notes {
+                    rebuild_filtered(mut s)
+                }
                 s.status_notice = "saved note for ${id}"
             }
             .Redraw
@@ -511,7 +602,11 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
             if active_doc_id(s) is .Some(id) {
                 let _ = vp.core.delete_note(mut s.state, id)
                 s.note_input.clear()
+                s.note_dirty = false
                 persist_state(mut s)
+                if s.active_tab is .Notes {
+                    rebuild_filtered(mut s)
+                }
                 s.status_notice = "deleted note for ${id}"
             }
             .Redraw
@@ -533,11 +628,22 @@ priv fn apply_msg(mut s: AppState, move msg: Msg) -> tui.Action needs { std.sys.
         Msg.SearchAccept => {
             if s.search_cursor < s.search_hits.len() {
                 let doc_id = s.search_hits[s.search_cursor].doc_id.clone()
+                let match_field = s.search_hits[s.search_cursor].match_field.clone()
+                let sym_title = s.search_hits[s.search_cursor].title.clone()
                 if find_catalog_index_by_id(s.catalog, doc_id) is .Some(cat_idx) {
                     open_doc_by_index(mut s, cat_idx)
+                    if match_field == "symbol" && s.active_doc is .Some(doc) {
+                        s.reader_scroll = vp.core.find_line_for_symbol(doc.markdown, sym_title)
+                    }
                     for r in 0..s.filtered_indices.len() {
                         if s.filtered_indices[r] == cat_idx {
                             s.selected_row = r
+                            let vis = visible_rail_rows(s.viewport_rows)
+                            if r.to_u32() < s.rail_scroll {
+                                s.rail_scroll = r.to_u32()
+                            } else if r.to_u32() >= s.rail_scroll + vis {
+                                s.rail_scroll = r.to_u32() + 1 - vis
+                            }
                         }
                     }
                 }
@@ -568,6 +674,9 @@ priv fn handle_event(mut s: AppState, ev: terminal.Event) -> tui.Action needs { 
                 return .None
             }
             let has_ctrl = (mods & terminal.MOD_CTRL) != 0
+            if has_ctrl && (code == 'c' || code == 'C') {
+                return .Quit
+            }
 
             if s.modal is .Search {
                 if code == terminal.KEY_ESCAPE {
@@ -587,9 +696,40 @@ priv fn handle_event(mut s: AppState, ev: terminal.Event) -> tui.Action needs { 
                 return .Redraw
             }
 
-            if s.modal is .Diff || s.modal is .Help {
-                if code == terminal.KEY_ESCAPE || code == 'q' || code == 'W' || code == '?' {
+            if s.modal is .Diff {
+                if code == terminal.KEY_ESCAPE || code == 'q' {
                     return apply_msg(mut s, .CloseOverlay)
+                }
+                if code == 'W' {
+                    return apply_msg(mut s, .OpenDiff)
+                }
+                if code == '?' {
+                    return apply_msg(mut s, .OpenHelp)
+                }
+                if code == 'j' || code == terminal.KEY_DOWN {
+                    return apply_msg(mut s, .ScrollDiff { delta: 1 })
+                }
+                if code == 'k' || code == terminal.KEY_UP {
+                    return apply_msg(mut s, .ScrollDiff { delta: -1 })
+                }
+                if code == terminal.KEY_PAGE_DOWN {
+                    return apply_msg(mut s, .ScrollDiff { delta: 6 })
+                }
+                if code == terminal.KEY_PAGE_UP {
+                    return apply_msg(mut s, .ScrollDiff { delta: -6 })
+                }
+                return .None
+            }
+
+            if s.modal is .Help {
+                if code == terminal.KEY_ESCAPE || code == 'q' {
+                    return apply_msg(mut s, .CloseOverlay)
+                }
+                if code == '?' {
+                    return apply_msg(mut s, .OpenHelp)
+                }
+                if code == 'W' {
+                    return apply_msg(mut s, .OpenDiff)
                 }
                 return .None
             }
@@ -598,19 +738,29 @@ priv fn handle_event(mut s: AppState, ev: terminal.Event) -> tui.Action needs { 
                 if has_ctrl && (code == 's' || code == 'S') {
                     return apply_msg(mut s, .SaveNote)
                 }
+                if has_ctrl && (code == 'd' || code == 'D') {
+                    return apply_msg(mut s, .DeleteNote)
+                }
                 if code == terminal.KEY_ESCAPE {
                     s.focus = .Reader
                     return .Redraw
                 }
+                if code == terminal.KEY_ENTER && mods == 0 {
+                    if s.note_input.insert("\n") {
+                        s.note_dirty = true
+                    }
+                    return .Redraw
+                }
+                let before = s.note_input.rev()
                 let _ = s.note_input.handle_key(tui.KeyEvent { code, mods, kind })
+                if s.note_input.rev() != before {
+                    s.note_dirty = true
+                }
                 return .Redraw
             }
 
             if has_ctrl && (code == 'k' || code == 'K') {
                 return apply_msg(mut s, .OpenSearch)
-            }
-            if has_ctrl && (code == 'c' || code == 'C') {
-                return .Quit
             }
             if code == 'q' {
                 return .Quit
@@ -630,11 +780,23 @@ priv fn handle_event(mut s: AppState, ev: terminal.Event) -> tui.Action needs { 
             if code == 'n' {
                 return apply_msg(mut s, .ToggleNotesDrawer)
             }
+            if code == 'o' {
+                return apply_msg(mut s, .ToggleRunnerDrawer)
+            }
             if code == 'r' {
                 return apply_msg(mut s, .RunFocusedSnippet)
             }
+            if code == 'p' {
+                return apply_msg(mut s, .ToggleRunnerPreview)
+            }
+            if code == '[' {
+                return apply_msg(mut s, .PrevSnippet)
+            }
             if code == ']' {
                 return apply_msg(mut s, .NextSnippet)
+            }
+            if code == 'C' {
+                return apply_msg(mut s, .ToggleChannel)
             }
             if code == 'S' {
                 return apply_msg(mut s, .TriggerSync)
@@ -644,6 +806,26 @@ priv fn handle_event(mut s: AppState, ev: terminal.Event) -> tui.Action needs { 
             }
             if code == '?' {
                 return apply_msg(mut s, .OpenHelp)
+            }
+            if code == terminal.KEY_PAGE_DOWN {
+                return if s.focus is .Rail {
+                    apply_msg(mut s, .MoveSelection { delta: 8 })
+                } else {
+                    apply_msg(mut s, .ScrollReader { delta: 10 })
+                }
+            }
+            if code == terminal.KEY_PAGE_UP {
+                return if s.focus is .Rail {
+                    apply_msg(mut s, .MoveSelection { delta: -8 })
+                } else {
+                    apply_msg(mut s, .ScrollReader { delta: -10 })
+                }
+            }
+            if code == 'g' || code == terminal.KEY_HOME {
+                return apply_msg(mut s, .JumpReaderTop)
+            }
+            if code == 'G' || code == terminal.KEY_END {
+                return apply_msg(mut s, .JumpReaderBottom)
             }
             if code == terminal.KEY_TAB {
                 return apply_msg(mut s, .CycleFocus)
@@ -665,6 +847,9 @@ priv fn handle_event(mut s: AppState, ev: terminal.Event) -> tui.Action needs { 
             }
             if code == '5' {
                 return apply_msg(mut s, .SelectTab { tab: .Bookmarks })
+            }
+            if code == '6' {
+                return apply_msg(mut s, .SelectTab { tab: .Notes })
             }
             if code == terminal.KEY_ENTER {
                 return apply_msg(mut s, .OpenSelected)

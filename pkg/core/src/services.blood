@@ -149,6 +149,7 @@ pub layer Git.Live: Git needs { std.sys.Process, std.sys.Fs } {
             "set",
             "--no-cone",
             "/README.md",
+            "/UPGRADE.md",
             "/docs/",
             "/skills/blood/",
             "/editors/",

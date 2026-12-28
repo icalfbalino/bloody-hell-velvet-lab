@@ -15,10 +15,10 @@ priv layer BloodCli.CliFake: vp.core.BloodCli {
     fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.25" }
     fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview", "effects"] }
     fn guide_topic(topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
-        "# Guide ${topic}\n\n```blood\nlet x: u64 = 1\n```\n"
+        "# Guide ${topic}\n\n```sh\nblood check\n```\n\n```blood\nlet x: u64 = 1\n```\n"
     }
     fn map_sigs(target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
-        "pub fn ${target}demo() -> u64"
+        "std/demo.blood:\n  pub fn ${target}demo() -> u64\n"
     }
 }
 
@@ -48,14 +48,15 @@ test "parse_args handles all Phase 1 commands and flags" {
     assert parse_args([]).command is .Banner
     assert parse_args(["theme", "--no-color"]).color is .ForceNoColor
     assert parse_args(["sync", "--latest"]).command is .Sync { channel: .LatestHead }
-    assert parse_args(["list", "--source", "guide", "--bookmarked"]).command is .List { source: .Guide, bookmarked_only: true, unread_only: false }
+    assert parse_args(["list", "--source", "guide", "--bookmarked", "--noted"]).command is .List { source: .Guide, bookmarked_only: true, unread_only: false, noted_only: true }
     assert parse_args(["read", "guide/overview", "--raw"]).command is .Read { doc_id: "guide/overview", raw: true }
-    assert parse_args(["search", "typed", "effects", "--limit", "5"]).command is .Search { query: "typed effects", limit: 5 }
+    assert parse_args(["search", "typed", "effects", "--limit", "5", "--reindex"]).command is .Search { query: "typed effects", limit: 5, reindex: true }
     assert parse_args(["diff"]).command is .Diff
-    assert parse_args(["run", "guide/overview", "--block", "1", "--timeout-ms", "5000"]).command is .Run { target: "guide/overview", block_index: 1, timeout_ms: 5000 }
+    assert parse_args(["run", "guide/overview", "--block", "1", "--timeout-ms", "5000", "--preview"]).command is .Run { target: "guide/overview", block_index: 1, timeout_ms: 5000, preview: true }
     assert parse_args(["bookmark", "guide/effects"]).command is .Bookmark { doc_id: "guide/effects" }
     assert parse_args(["progress"]).command is .ProgressShow
     assert parse_args(["progress", "done", "guide/effects"]).command is .ProgressToggle { doc_id: "guide/effects" }
+    assert parse_args(["note", "list"]).command is .NoteList
     assert parse_args(["note", "guide/effects", "set", "great", "doc"]).command is .NoteSet { doc_id: "guide/effects", body: "great doc" }
     assert parse_args(["note", "guide/effects", "delete"]).command is .NoteDelete { doc_id: "guide/effects" }
     assert parse_args(["bogus"]).command is .UsageError { .. }
@@ -69,14 +70,18 @@ test "execute_cmd runs full CLI flow in MemFs with fake layers" {
         assert sync_res.stdout.contains("c0ffee")
         assert !has_esc(sync_res.stdout)
 
-        let list_res = execute_cmd(.List { source: .All, bookmarked_only: false, unread_only: false }, "/vp", .NoColor)
+        let list_res = execute_cmd(.List { source: .All, bookmarked_only: false, unread_only: false, noted_only: false }, "/vp", .NoColor)
         assert list_res.exit_code == 0
         assert list_res.stdout.contains("guide/effects")
         assert list_res.stdout.contains("repo/docs/intro.md")
 
-        let search_res = execute_cmd(.Search { query: "effects", limit: 5 }, "/vp", .NoColor)
+        let search_res = execute_cmd(.Search { query: "effects", limit: 5, reindex: false }, "/vp", .NoColor)
         assert search_res.exit_code == 0
         assert search_res.stdout.contains("guide/effects")
+
+        let sym_search = execute_cmd(.Search { query: "demo", limit: 5, reindex: true }, "/vp", .NoColor)
+        assert sym_search.exit_code == 0
+        assert sym_search.stdout.contains("[symbol]")
 
         let bm_res = execute_cmd(.Bookmark { doc_id: "guide/effects" }, "/vp", .NoColor)
         assert bm_res.exit_code == 0
@@ -89,14 +94,28 @@ test "execute_cmd runs full CLI flow in MemFs with fake layers" {
         let note_set = execute_cmd(.NoteSet { doc_id: "guide/effects", body: "remember layers" }, "/vp", .NoColor)
         assert note_set.exit_code == 0
 
+        let noted_list = execute_cmd(.List { source: .All, bookmarked_only: false, unread_only: false, noted_only: true }, "/vp", .NoColor)
+        assert noted_list.exit_code == 0
+        assert noted_list.stdout.contains("guide/effects")
+
+        let note_list = execute_cmd(.NoteList, "/vp", .NoColor)
+        assert note_list.exit_code == 0
+        assert note_list.stdout.contains("remember layers")
+
         let read_res = execute_cmd(.Read { doc_id: "guide/effects", raw: true }, "/vp", .NoColor)
         assert read_res.exit_code == 0
         assert read_res.stdout.contains("BOOKMARKED")
         assert read_res.stdout.contains("DONE")
         assert read_res.stdout.contains("remember layers")
+        assert read_res.stdout.contains("Runnable Blood blocks (1)")
         assert !has_esc(read_res.stdout)
 
-        let run_res = execute_cmd(.Run { target: "guide/effects", block_index: 0, timeout_ms: 10_000 }, "/vp", .NoColor)
+        let preview_res = execute_cmd(.Run { target: "guide/effects", block_index: 0, timeout_ms: 10_000, preview: true }, "/vp", .NoColor)
+        assert preview_res.exit_code == 0
+        assert preview_res.stdout.contains("[PREVIEW]")
+        assert preview_res.stdout.contains("let x: u64 = 1")
+
+        let run_res = execute_cmd(.Run { target: "guide/effects", block_index: 0, timeout_ms: 10_000, preview: false }, "/vp", .NoColor)
         assert run_res.exit_code == 0
         assert run_res.stdout.contains("WRAPPED PREVIEW")
         assert run_res.stdout.contains("sandbox fake output")
@@ -132,11 +151,102 @@ test "banner and theme specimen in no_color emit zero escapes" {
         let banner = execute_cmd(.Banner, "/vp", .NoColor)
         assert banner.exit_code == 0
         assert banner.stdout.contains("VELVET PULSE")
+        assert banner.stdout.contains("--bookmarked")
+        assert banner.stdout.contains("--unread")
+        assert banner.stdout.contains("--timeout-ms")
         assert !has_esc(banner.stdout)
 
         let spec = execute_cmd(.ThemeSpecimen, "/vp", .NoColor)
         assert spec.exit_code == 0
         assert spec.stdout.contains("[BLOOD]")
         assert !has_esc(spec.stdout)
+    }
+}
+
+test "parse_args rejects bogus args, unknown flags, and normalizes doc_ids" {
+    assert parse_args(["help", "extra"]).command is .UsageError { .. }
+    assert parse_args(["theme", "--bad"]).command is .UsageError { .. }
+    assert parse_args(["diff", "extra"]).command is .UsageError { .. }
+    assert parse_args(["read", "--bad", "guide/overview"]).command is .UsageError { .. }
+    assert parse_args(["search", "--bad", "query"]).command is .UsageError { .. }
+    assert parse_args(["run", "--bad", "guide/overview"]).command is .UsageError { .. }
+    assert parse_args(["bookmark", "a", "b"]).command is .UsageError { .. }
+    assert parse_args(["progress", "done", "a", "b"]).command is .UsageError { .. }
+    assert parse_args(["note", "doc", "delete", "extra"]).command is .UsageError { .. }
+    assert parse_args(["note", "doc", "set"]).command is .UsageError { .. }
+
+    assert parse_args(["list", "--source", "g"]).command is .List { source: .Guide, .. }
+    assert parse_args(["list", "--source", "r"]).command is .List { source: .Repo, .. }
+    assert parse_args(["list", "--source", "m"]).command is .List { source: .Map, .. }
+    assert parse_args(["search", "--", "--limit"]).command is .Search { query: "--limit", .. }
+
+    assert parse_args(["bookmark", "repo\\docs\\intro.md"]).command is .Bookmark { doc_id: "repo/docs/intro.md" }
+    assert parse_args(["progress", "done", "repo\\docs\\intro.md"]).command is .ProgressToggle { doc_id: "repo/docs/intro.md" }
+    assert parse_args(["note", "repo\\docs\\intro.md", "set", "hi"]).command is .NoteSet { doc_id: "repo/docs/intro.md", body: "hi" }
+    assert parse_args(["note", "repo\\docs\\intro.md"]).command is .NoteShow { doc_id: "repo/docs/intro.md" }
+    assert parse_args(["note", "repo\\docs\\intro.md", "delete"]).command is .NoteDelete { doc_id: "repo/docs/intro.md" }
+    assert parse_args(["read", "repo\\docs\\intro.md"]).command is .Read { doc_id: "repo/docs/intro.md", raw: false }
+}
+
+test "execute_cmd handles empty note list, unsynced diff, missing doc, and bad block" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.CliFake, BloodCli.CliFake, Sandbox.CliFake } {
+        let empty_notes = execute_cmd(.NoteList, "/vp", .NoColor)
+        assert empty_notes.exit_code == 0
+        assert empty_notes.stdout.contains("No personal notes saved.")
+
+        let unsynced = execute_cmd(.Diff, "/vp", .NoColor)
+        assert unsynced.exit_code == 0
+        assert unsynced.stdout.contains("(not synced yet)")
+        assert unsynced.stdout.contains("(none)")
+
+        let missing = execute_cmd(.Read { doc_id: "guide/missing", raw: true }, "/vp", .NoColor)
+        assert missing.exit_code == 1
+        assert missing.stderr.contains("doc not found")
+
+        let bad_block = execute_cmd(.Run { target: "guide/effects", block_index: 9, timeout_ms: 10_000, preview: false }, "/vp", .NoColor)
+        assert bad_block.exit_code == 1
+        assert bad_block.stderr.contains("out of range")
+
+        let usage = execute_cmd(.UsageError { message: "bad flag" }, "/vp", .NoColor)
+        assert usage.exit_code == 2
+        assert usage.stderr.contains("bad flag")
+    }
+}
+
+@tag("e2e")
+test "e2e cli real workflow in temp cache" {
+    provide { std.sys.Host, vp.core.Git.Live, vp.core.BloodCli.Live, vp.core.Sandbox.Live } {
+        let dir = std.r#test.TempDir.with_prefix("vp-cli-e2e-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let cache = dir.path()
+        let sample = std.path.join(cache, "sample.blood")
+        std.sys.write_text(sample, "let a: u64 = 6 * 7\nassert a == 42\n")?
+
+        let guides = execute_cmd(.List { source: .Guide, bookmarked_only: false, unread_only: false, noted_only: false }, cache, .NoColor)
+        assert guides.exit_code == 0
+        assert guides.stdout.contains("guide/overview")
+
+        let overview = execute_cmd(.Read { doc_id: "guide/overview", raw: true }, cache, .NoColor)
+        assert overview.exit_code == 0
+        assert overview.stdout.contains("Blood")
+
+        let sym = execute_cmd(.Search { query: "write_text", limit: 8, reindex: true }, cache, .NoColor)
+        assert sym.exit_code == 0
+        assert sym.stdout.contains("write_text")
+
+        let prev = execute_cmd(.Run { target: sample.clone(), block_index: 0, timeout_ms: 15_000, preview: true }, cache, .NoColor)
+        assert prev.exit_code == 0
+        assert prev.stdout.contains("PREVIEW")
+
+        let exec_res = execute_cmd(.Run { target: sample, block_index: 0, timeout_ms: 15_000, preview: false }, cache, .NoColor)
+        assert exec_res.exit_code == 0
+
+        assert execute_cmd(.Bookmark { doc_id: "guide/overview" }, cache, .NoColor).exit_code == 0
+        assert execute_cmd(.ProgressToggle { doc_id: "guide/overview" }, cache, .NoColor).exit_code == 0
+        assert execute_cmd(.NoteSet { doc_id: "guide/overview", body: "e2e note" }, cache, .NoColor).exit_code == 0
+        let nlist = execute_cmd(.NoteList, cache, .NoColor)
+        assert nlist.exit_code == 0
+        assert nlist.stdout.contains("e2e note")
+        assert execute_cmd(.NoteDelete { doc_id: "guide/overview" }, cache, .NoColor).exit_code == 0
     }
 }

@@ -21,14 +21,15 @@ priv enum Command {
     Banner
     ThemeSpecimen
     Sync { channel: vp.core.SyncChannel }
-    List { source: ListSourceFilter, bookmarked_only: bool, unread_only: bool }
+    List { source: ListSourceFilter, bookmarked_only: bool, unread_only: bool, noted_only: bool }
     Read { doc_id: str, raw: bool }
-    Search { query: str, limit: u64 }
+    Search { query: str, limit: u64, reindex: bool }
     Diff
-    Run { target: str, block_index: u64, timeout_ms: u64 }
+    Run { target: str, block_index: u64, timeout_ms: u64, preview: bool }
     Bookmark { doc_id: str }
     ProgressShow
     ProgressToggle { doc_id: str }
+    NoteList
     NoteShow { doc_id: str }
     NoteSet { doc_id: str, body: str }
     NoteDelete { doc_id: str }
@@ -54,6 +55,10 @@ priv fn ok_out(stdout: str) -> CliOutput {
 
 priv fn err_out(code: u8, stderr: str) -> CliOutput {
     CliOutput { exit_code: code, stdout: "", stderr: stderr.clone() }
+}
+
+priv fn norm_doc_id(raw: str) -> str {
+    vp.core.normalize_rel_path(raw.trim())
 }
 
 priv fn parse_args(args: Vec<str>) -> CliOptions {
@@ -94,9 +99,17 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
 
     let verb = pos[0]
     let command: Command = if verb == "help" || verb == "--help" || verb == "-h" {
-        .Banner
+        if pos.len() > 1 {
+            .UsageError { message: "unexpected help argument: ${pos[1]}" }
+        } else {
+            .Banner
+        }
     } else if verb == "theme" {
-        .ThemeSpecimen
+        if pos.len() > 1 {
+            .UsageError { message: "unexpected theme argument: ${pos[1]}" }
+        } else {
+            .ThemeSpecimen
+        }
     } else if verb == "sync" {
         let ch: vp.core.SyncChannel = .ReleaseTag
         for j in 1..pos.len() {
@@ -117,6 +130,7 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
         let src: ListSourceFilter = .All
         let bookmarked_only = false
         let unread_only = false
+        let noted_only = false
         let j: u64 = 1
         while j < pos.len() {
             let tok = pos[j]
@@ -129,11 +143,11 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
                     }
                 }
                 let val = pos[j + 1]
-                if val == "guide" {
+                if val == "guide" || val == "g" {
                     src = .Guide
-                } else if val == "repo" {
+                } else if val == "repo" || val == "r" {
                     src = .Repo
-                } else if val == "map" {
+                } else if val == "map" || val == "m" {
                     src = .Map
                 } else {
                     return CliOptions {
@@ -149,6 +163,9 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
             } else if tok == "--unread" {
                 unread_only = true
                 j += 1
+            } else if tok == "--noted" {
+                noted_only = true
+                j += 1
             } else {
                 return CliOptions {
                     command: .UsageError { message: "unknown list flag: ${tok}" },
@@ -157,7 +174,7 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
                 }
             }
         }
-        .List { source: src, bookmarked_only, unread_only }
+        .List { source: src, bookmarked_only, unread_only, noted_only }
     } else if verb == "read" {
         let doc_id: str = ""
         let raw = false
@@ -165,8 +182,14 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
             let tok = pos[j]
             if tok == "--raw" {
                 raw = true
+            } else if tok.starts_with("-") {
+                return CliOptions {
+                    command: .UsageError { message: "unknown read flag: ${tok}" },
+                    color,
+                    cache_dir_override,
+                }
             } else if doc_id.is_empty() {
-                doc_id = tok.clone()
+                doc_id = norm_doc_id(tok)
             } else {
                 return CliOptions {
                     command: .UsageError { message: "unexpected read argument: ${tok}" },
@@ -183,10 +206,15 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
     } else if verb == "search" {
         let query: str = ""
         let limit: u64 = 15
+        let reindex = false
+        let end_flags = false
         let j: u64 = 1
         while j < pos.len() {
             let tok = pos[j]
-            if tok == "--limit" {
+            if !end_flags && tok == "--" {
+                end_flags = true
+                j += 1
+            } else if !end_flags && tok == "--limit" {
                 if j + 1 >= pos.len() {
                     return CliOptions {
                         command: .UsageError { message: "--limit requires a number" },
@@ -204,6 +232,15 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
                 }
                 limit = n
                 j += 2
+            } else if !end_flags && tok == "--reindex" {
+                reindex = true
+                j += 1
+            } else if !end_flags && tok.starts_with("-") {
+                return CliOptions {
+                    command: .UsageError { message: "unknown search flag: ${tok}" },
+                    color,
+                    cache_dir_override,
+                }
             } else if query.is_empty() {
                 query = tok.clone()
                 j += 1
@@ -214,16 +251,21 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
             }
         }
         if query.is_empty() {
-            .UsageError { message: "usage: search <query> [--limit N]" }
+            .UsageError { message: "usage: search <query> [--limit N] [--reindex]" }
         } else {
-            .Search { query, limit }
+            .Search { query, limit, reindex }
         }
     } else if verb == "diff" {
-        .Diff
+        if pos.len() > 1 {
+            .UsageError { message: "unexpected diff argument: ${pos[1]}" }
+        } else {
+            .Diff
+        }
     } else if verb == "run" {
         let target: str = ""
         let block_index: u64 = 0
         let timeout_ms: u64 = vp.core.DEFAULT_TIMEOUT_MS
+        let preview = false
         let j: u64 = 1
         while j < pos.len() {
             let tok = pos[j]
@@ -261,6 +303,15 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
                 }
                 timeout_ms = n
                 j += 2
+            } else if tok == "--preview" {
+                preview = true
+                j += 1
+            } else if tok.starts_with("-") {
+                return CliOptions {
+                    command: .UsageError { message: "unknown run flag: ${tok}" },
+                    color,
+                    cache_dir_override,
+                }
             } else if target.is_empty() {
                 target = tok.clone()
                 j += 1
@@ -273,32 +324,34 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
             }
         }
         if target.is_empty() {
-            .UsageError { message: "usage: run <doc_id_or_path> [--block N] [--timeout-ms N]" }
+            .UsageError { message: "usage: run <doc_id_or_path> [--block N] [--preview] [--timeout-ms N]" }
         } else {
-            .Run { target, block_index, timeout_ms }
+            .Run { target, block_index, timeout_ms, preview }
         }
     } else if verb == "bookmark" {
-        if pos.len() < 2 {
+        if pos.len() != 2 {
             .UsageError { message: "usage: bookmark <doc_id>" }
         } else {
-            .Bookmark { doc_id: pos[1].clone() }
+            .Bookmark { doc_id: norm_doc_id(pos[1]) }
         }
     } else if verb == "progress" {
         if pos.len() == 1 {
             .ProgressShow
-        } else if pos.len() >= 3 && pos[1] == "done" {
-            .ProgressToggle { doc_id: pos[2].clone() }
+        } else if pos.len() == 3 && pos[1] == "done" {
+            .ProgressToggle { doc_id: norm_doc_id(pos[2]) }
         } else {
             .UsageError { message: "usage: progress [done <doc_id>]" }
         }
     } else if verb == "note" {
         if pos.len() < 2 {
-            .UsageError { message: "usage: note <doc_id> [set <text> | delete]" }
+            .UsageError { message: "usage: note <doc_id> [set <text> | delete] | note list" }
+        } else if pos.len() == 2 && pos[1] == "list" {
+            .NoteList
         } else if pos.len() == 2 {
-            .NoteShow { doc_id: pos[1].clone() }
-        } else if pos[2] == "delete" {
-            .NoteDelete { doc_id: pos[1].clone() }
-        } else if pos[2] == "set" && pos.len() >= 4 {
+            .NoteShow { doc_id: norm_doc_id(pos[1]) }
+        } else if pos.len() == 3 && pos[2] == "delete" {
+            .NoteDelete { doc_id: norm_doc_id(pos[1]) }
+        } else if pos.len() >= 4 && pos[2] == "set" {
             let body: str = ""
             for j in 3..pos.len() {
                 if j > 3 {
@@ -306,9 +359,9 @@ priv fn parse_args(args: Vec<str>) -> CliOptions {
                 }
                 body.push(pos[j])
             }
-            .NoteSet { doc_id: pos[1].clone(), body }
+            .NoteSet { doc_id: norm_doc_id(pos[1]), body }
         } else {
-            .UsageError { message: "usage: note <doc_id> [set <text> | delete]" }
+            .UsageError { message: "usage: note <doc_id> [set <text> | delete] | note list" }
         }
     } else {
         .UsageError { message: "unknown command: ${verb} (try: help, theme, sync, list, read, search, diff, run, bookmark, progress, note)" }
@@ -346,7 +399,7 @@ priv fn render_banner(cache_dir: str, mode: vp.theme.ColorMode) -> str needs { s
     let pill = startup_pill(status, mode)
     let divider = vp.theme.rule(60, mode)
     let bar = vp.theme.progress_bar(counts.0, counts.1, 24, mode)
-    let cmds = "Commands:\n  sync [--latest|--release]              Sync anomalyco/blood mirror\n  list [--source guide|repo|map]         List indexed docs\n  read <doc_id> [--raw]                  Render doc and runnable blocks\n  search <query> [--limit N]             Instant fuzzy search\n  diff                                   Show sync state & UPGRADE.md\n  run <doc_id|path> [--block N]          Run snippet in TempDir sandbox\n  bookmark <doc_id>                      Toggle bookmark\n  progress [done <doc_id>]               Show or toggle progress\n  note <doc_id> [set <text> | delete]    Read or edit personal note\n  theme                                  Preview blood-lang.org theme\n\nFlags: --no-color  --ansi256  --truecolor  --cache-dir <path>\n"
+    let cmds = "Commands:\n  sync [--latest|--release]              Sync anomalyco/blood mirror\n  list [--source guide|repo|map] [--bookmarked] [--unread] [--noted]\n                                         List indexed docs\n  read <doc_id> [--raw]                  Render doc and runnable blocks\n  search <query> [--limit N] [--reindex] Fuzzy search docs & std/pkg symbols\n  diff                                   Show sync state & UPGRADE.md\n  run <doc_id|path> [--block N] [--preview] [--timeout-ms N]\n                                         Run/preview snippet in TempDir\n  bookmark <doc_id>                      Toggle bookmark\n  progress [done <doc_id>]               Show or toggle progress\n  note list | note <doc_id> [set|delete] List, read, or edit personal notes\n  theme                                  Preview blood-lang.org theme\n\nFlags: --no-color  --ansi256  --truecolor  --cache-dir <path>\n"
     "${stamp}  ${ch_badge}  ${pill}\n${title}\n${divider}\nProgress: ${bar}\n${divider}\n${cmds}"
 }
 
@@ -405,7 +458,7 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
                 std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("sync io error at ${path}", mode)}\n"),
             }
         },
-        Command.List { source, bookmarked_only, unread_only } => {
+        Command.List { source, bookmarked_only, unread_only, noted_only } => {
             let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
             let catalog = vp.core.build_catalog(cache_dir)
             let b = std.bytes.Bytes.new()
@@ -416,16 +469,21 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
                 }
                 let bm = vp.core.is_bookmarked(state, entry.id)
                 let done = vp.core.is_completed(state, entry.id)
+                let noted = vp.core.has_note(state, entry.id)
                 if bookmarked_only && !bm {
                     continue
                 }
                 if unread_only && done {
                     continue
                 }
+                if noted_only && !noted {
+                    continue
+                }
                 let mark = if done { "[x]" } else { "[ ]" }
                 let star = if bm { "*" } else { " " }
+                let note_tag = if noted { "N" } else { " " }
                 let badge = vp.theme.badge_muted(vp.core.category_label(entry.category), mode)
-                b.push_str("${mark}${star} ${entry.id}  ${badge}  ${entry.title}\n")
+                b.push_str("${mark}${star}${note_tag} ${entry.id}  ${badge}  ${entry.title}\n")
                 shown += 1
             }
             let counts = vp.core.progress_counts(state, catalog)
@@ -466,13 +524,14 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
                 if !rendered.ends_with("\n") {
                     b.push_byte('\n')
                 }
-                if doc.code_blocks.len() > 0 {
+                let runnable = vp.core.runnable_blood_blocks(doc)
+                if runnable.len() > 0 {
                     b.push_str(vp.theme.rule(60, mode))
                     b.push_byte('\n')
-                    b.push_str("Code blocks (${doc.code_blocks.len()}):\n")
-                    for cb in doc.code_blocks {
+                    b.push_str("Runnable Blood blocks (${runnable.len()}):\n")
+                    for cb in runnable {
                         let kind_tag = vp.core.snippet_kind_label(cb.kind)
-                        b.push_str("  #${cb.index}  [${cb.lang}]  mode=${kind_tag}  (line ${cb.start_line})\n")
+                        b.push_str("  ▸ #${cb.index}  [${cb.lang}, mode=${kind_tag}]  (line ${cb.start_line})\n")
                     }
                 }
                 if vp.core.get_note(state, doc.entry.id) is .Some(note_body) {
@@ -490,16 +549,21 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
                 std.Malformed { .. } => err_out(1, "${vp.theme.callout_warn("invalid utf-8 in document", mode)}\n"),
             }
         },
-        Command.Search { query, limit } => {
+        Command.Search { query, limit, reindex } => {
             let catalog = vp.core.build_catalog(cache_dir)
-            let hits = vp.core.search_catalog(catalog, query, limit)
+            let symbols = vp.core.build_symbol_index(cache_dir, reindex)
+            let hits = vp.core.search_with_symbols(catalog, symbols, query, limit)
             let b = std.bytes.Bytes.new()
             if hits.len() == 0 {
                 b.push_str("No matches for '${query}'.\n")
             } else {
                 for hit in hits {
                     let score_badge = vp.theme.badge_muted("${hit.score}", mode)
-                    b.push_str("${score_badge}  ${hit.doc_id}  [${hit.match_field}]  ${hit.title}\n")
+                    if hit.match_field == "symbol" {
+                        b.push_str("${score_badge}  ${hit.doc_id}  [symbol]  ${hit.title}\n      ${hit.snippet}\n")
+                    } else {
+                        b.push_str("${score_badge}  ${hit.doc_id}  [${hit.match_field}]  ${hit.title}\n")
+                    }
                 }
             }
             ok_out(b.to_str() ?? "")
@@ -513,9 +577,11 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
             b.push_str("  ")
             b.push_str(startup_pill(status, mode))
             b.push_byte('\n')
+            let ref_lbl = if state.synced_ref.is_empty() { "(not synced yet)" } else { state.synced_ref }
+            let commit_lbl = if state.synced_commit.is_empty() { "(none)" } else { state.synced_commit }
             b.push_str("Channel: ${state.channel}\n")
-            b.push_str("Ref:     ${state.synced_ref}\n")
-            b.push_str("Commit:  ${state.synced_commit}\n")
+            b.push_str("Ref:     ${ref_lbl}\n")
+            b.push_str("Commit:  ${commit_lbl}\n")
             if !excerpt.is_empty() {
                 b.push_str(vp.theme.rule(60, mode))
                 b.push_byte('\n')
@@ -525,7 +591,7 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
             }
             ok_out(b.to_str() ?? "")
         },
-        Command.Run { target, block_index, timeout_ms } => {
+        Command.Run { target, block_index, timeout_ms, preview } => {
             let req_opt: Option<vp.core.RunRequest> = if std.sys.Fs.exists(target) ?? false {
                 let raw = (try std.sys.Fs.read_text(target)).ok()
                 match raw {
@@ -547,10 +613,11 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
                         match doc_opt {
                             .None => .None,
                             .Some(doc) => {
-                                if block_index < doc.code_blocks.len() {
-                                    .Some(vp.core.build_run_request(doc.code_blocks[block_index].source, timeout_ms))
+                                let runnable = vp.core.runnable_blood_blocks(doc)
+                                if block_index < runnable.len() {
+                                    .Some(vp.core.build_run_request(runnable[block_index].source, timeout_ms))
                                 } else {
-                                    return err_out(1, "${vp.theme.callout_warn("block #${block_index} out of range (found ${doc.code_blocks.len()})", mode)}\n")
+                                    return err_out(1, "${vp.theme.callout_warn("runnable block #${block_index} out of range (found ${runnable.len()})", mode)}\n")
                                 }
                             },
                         }
@@ -559,6 +626,21 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
             }
             let .Some(req) = req_opt else {
                 return err_out(1, "${vp.theme.callout_warn("run target not found or unreadable: ${target}", mode)}\n")
+            }
+            if preview {
+                let b = std.bytes.Bytes.new()
+                b.push_str(vp.theme.stamp(vp.core.run_mode_label(req.mode), mode))
+                b.push_str("  ")
+                b.push_str(vp.theme.badge_muted("PREVIEW", mode))
+                b.push_byte('\n')
+                b.push_str(vp.theme.rule(60, mode))
+                b.push_byte('\n')
+                let body = if req.wrapped_preview.is_empty() { vp.core.ensure_namespace(req.source) } else { req.wrapped_preview }
+                b.push_str(body)
+                if !body.ends_with("\n") {
+                    b.push_byte('\n')
+                }
+                return ok_out(b.to_str() ?? "")
             }
             try {
                 let res = vp.core.Sandbox.execute(req)?
@@ -631,6 +713,19 @@ priv fn execute_cmd(cmd: Command, cache_dir: str, mode: vp.theme.ColorMode) -> C
                 std.sys.IoError { path, .. } => err_out(1, "${vp.theme.callout_warn("failed to save state at ${path}", mode)}\n"),
             }
         },
+        Command.NoteList => {
+            let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
+            if state.notes.len() == 0 {
+                return ok_out("No personal notes saved.\n")
+            }
+            let b = std.bytes.Bytes.new()
+            for note in state.notes {
+                let lines = note.body.lines()
+                let first = if lines.len() == 0 { "" } else { lines[0] }
+                b.push_str("${note.doc_id}  [${lines.len()} lines]  ${first}\n")
+            }
+            ok_out(b.to_str() ?? "")
+        },
         Command.NoteShow { doc_id } => {
             let state = vp.core.load_state_or_default(vp.core.state_path(cache_dir))
             match vp.core.get_note(state, doc_id) {
@@ -682,7 +777,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out(res.stdout)?
         }
         if !res.stderr.is_empty() {
-            std.sys.Stdio.eprintln(res.stderr)
+            let err_msg = if res.stderr.ends_with("\n") {
+                let s: view str = res.stderr[0..(res.stderr.len() - 1)]
+                s.to_owned()
+            } else {
+                res.stderr.clone()
+            }
+            std.sys.Stdio.eprintln(err_msg)
         }
         res.exit_code
     }

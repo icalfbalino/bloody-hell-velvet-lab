@@ -1,0 +1,24 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug vp.cli (WSL2)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug/vp-cli",
+      "args": ["search", "effects", "--no-color"],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "blood build vp.cli (WSL2 debug)"
+    },
+    {
+      "name": "Debug vp.tui (WSL2)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug/vp-tui",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "blood build vp.tui (WSL2 debug)"
+    }
+  ]
+}

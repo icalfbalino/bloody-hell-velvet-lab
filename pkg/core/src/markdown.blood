@@ -112,16 +112,89 @@ pub fn extract_headings(markdown: str) -> Vec<Heading> {
     headings
 }
 
+priv fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        out.push_byte(to_ascii_lower(s.byte(i)))
+    }
+    out.to_str() ?? ""
+}
+
+/// Returns `true` when `lang` denotes Blood source code (or an untagged fence).
+pub fn is_blood_lang(lang: str) -> bool {
+    let l = lower_ascii(lang.trim())
+    if l.is_empty() || l == "blood" || l == "bl" {
+        return true
+    }
+    false
+}
+
+priv fn has_blood_keyword(source: str) -> bool {
+    source.contains("fn ") || source.contains("let ") || source.contains("test \"") || source.contains("pub ") || source.contains("struct ") || source.contains("enum ") || source.contains("provide ") || source.contains("assert ") || source.contains("dbg(") || source.contains("namespace ") || source.contains("impl ") || source.contains("trait ") || source.contains("service ") || source.contains("layer ")
+}
+
+priv fn looks_like_shell(source: str) -> bool {
+    for line in source.lines() {
+        let t = line.trim()
+        if t.is_empty() {
+            continue
+        }
+        return t.starts_with("$ ") || t.starts_with("blood ") || t.starts_with("git ") || t.starts_with("curl ") || t.starts_with("sh ") || t.starts_with("cd ") || t.starts_with("export ")
+    }
+    false
+}
+
+/// Returns `true` when a fenced code block can be executed or checked as Blood code.
+pub fn is_runnable_blood_block(cb: CodeBlock) -> bool {
+    if !is_blood_lang(cb.lang) || (cb.kind is .Manifest) || cb.source.trim().is_empty() {
+        return false
+    }
+    if cb.lang.trim().is_empty() && (looks_like_shell(cb.source) || !has_blood_keyword(cb.source)) {
+        return false
+    }
+    true
+}
+
+/// Filters a document's extracted code blocks to runnable Blood snippets, re-indexed `0..n`.
+pub fn runnable_blood_blocks(doc: DocDocument) -> Vec<CodeBlock> {
+    let out: Vec<CodeBlock> = []
+    for cb in doc.code_blocks {
+        if is_runnable_blood_block(cb) {
+            out.push(CodeBlock {
+                index: out.len(),
+                lang: if cb.lang.trim().is_empty() { "blood" } else { cb.lang.clone() },
+                source: cb.source.clone(),
+                start_line: cb.start_line,
+                kind: cb.kind,
+            })
+        }
+    }
+    out
+}
+
 /// Classifies a Blood snippet into its appropriate execution mode.
 pub fn classify_snippet(source: str) -> SnippetKind {
-    if source.contains("pub fn main(") || source.contains("fn main(") {
-        return .ProgramMain
+    for line in source.lines() {
+        let t = line.trim()
+        if t.starts_with("pub fn main(") || t.starts_with("fn main(") {
+            return .ProgramMain
+        }
     }
     for line in source.lines() {
         let t = line.trim()
         if t.starts_with("test \"") {
             return .TestSuite
         }
+    }
+    let has_manifest = false
+    for line in source.lines() {
+        let t = line.trim()
+        if t.starts_with("Package {") || t.starts_with("Workspace {") {
+            has_manifest = true
+        }
+    }
+    if has_manifest && !source.contains("fn ") {
+        return .Manifest
     }
     let has_decl = false
     for line in source.lines() {
@@ -202,10 +275,42 @@ pub fn ensure_namespace(source: str) -> str {
     "namespace vp.sandbox\n\n${source}"
 }
 
+priv fn infer_fragment_fails(source: str) -> str {
+    if !source.contains("?") {
+        return ""
+    }
+    let errs: Vec<str> = []
+    if source.contains("Fs.") || source.contains("Stdio.") || source.contains("Process.") || source.contains("TempDir") || source.contains("write_text") {
+        errs.push("std.sys.IoError")
+    }
+    if source.contains("read_text") || source.contains("to_str") || source.contains("from_utf8") || source.contains("parse_") {
+        errs.push("std.Malformed")
+    }
+    if source.contains("json") {
+        errs.push("std.json.Bad")
+    }
+    if source.contains(".find(") || source.contains(".get(") || source.contains(".pop(") {
+        errs.push("std.NotFound")
+    }
+    if errs.len() == 0 {
+        return "std.sys.IoError, std.Malformed"
+    }
+    std.text.join(errs, ", ")
+}
+
 /// Wraps a bare Blood fragment into an executable `vp.sandbox.main` program.
 pub fn wrap_fragment(source: str) -> str {
     let out = std.bytes.Bytes.new()
-    out.push_str("namespace vp.sandbox\n\npub fn main() -> u8 {\n    provide { std.sys.Host } {\n")
+    let fails_clause = infer_fragment_fails(source)
+    out.push_str("namespace vp.sandbox\n\n")
+    if fails_clause.is_empty() {
+        out.push_str("pub fn main() -> u8 {\n")
+    } else {
+        out.push_str("pub fn main() -> u8 fails { ")
+        out.push_str(fails_clause)
+        out.push_str(" } {\n")
+    }
+    out.push_str("    provide { std.sys.Host } {\n")
     for line in source.lines() {
         out.push_str("        ")
         out.push_str(line)
@@ -232,6 +337,12 @@ pub fn build_run_request(source: str, timeout_ms: u64) -> RunRequest {
             timeout_ms: effective_timeout,
         },
         SnippetKind.Declarations => RunRequest {
+            source: source.clone(),
+            mode: .Check,
+            wrapped_preview: "",
+            timeout_ms: effective_timeout,
+        },
+        SnippetKind.Manifest => RunRequest {
             source: source.clone(),
             mode: .Check,
             wrapped_preview: "",

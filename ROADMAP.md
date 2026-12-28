@@ -6,7 +6,7 @@
 | :--- | :--- |
 | **Doc Sources & Sync** | Hybrid: Git sparse-checkout of `anomalyco/blood` (`README.md`, `docs/`, `skills/blood/`, `editors/`, `examples/`, `pkg/*/README.md`) + local `blood guide` & `blood map` |
 | **Upstream Ref / Channel** | Default tracks installed compiler release tag (e.g. `v0.0.25`); optional switch to `latest/HEAD` |
-| **Learning Features** | Fuzzy search, What's New diff after sync, live `.blood` example runner in temp sandbox, bookmarks + progress checklist + personal notes |
+| **Learning Features** | Fuzzy search (docs + `std`/`pkg` symbols), What's New diff after sync, live `.blood` example runner in temp sandbox, bookmarks + progress checklist + multiline personal notes |
 | **State Persistence** | Local JSON via `std.json` + `@derive(std.Json)` (`std.sys.write_text` atomic write), unit-tested via `provide { std.sys.MemFs }` |
 | **Target Platforms** | Cross-platform Windows native (CLI/TUI/GUI) + WSL2 Ubuntu 22.04 (CLI/TUI/CodeLLDB debugging) |
 | **Initial Scaffold** | Pure-`std` workspace pinned to `toolchain: "0.0.25"` (expanded to 5 packages in Milestone 0) |
@@ -14,7 +14,7 @@
 | **Theme Package** | Dedicated pure-`std` `pkg/theme` (`vp.theme`, `caps: []`) mirroring `https://blood-lang.org/` (Dark-only) + `--no-color` & ANSI-256 fallback |
 | **UI / TUI Layout** | Editorial 2-Pane (`260px` / `28 cols` Left Rail + `#0a0a0a` Reader Canvas) + on-demand Bottom Drawer (Runner/Notes) + Modal Overlays (Fuzzy Search `Ctrl+K`/`/` & What's New Diff) |
 | **Sync Policy** | Offline-first & explicit sync (instant cache open + non-blocking crimson banner on empty cache or version drift) |
-| **Sandbox Runner** | Smart `TempDir` runner (15s hard timeout, auto-detect `Run` / `Test` / `Check` or transparent `WrappedRun`) |
+| **Sandbox Runner** | Smart `TempDir` runner (15s hard timeout, auto-detect `Run` / `Test` / `Check` or transparent `WrappedRun` with inferred `fails`) |
 | **Test Strategy** | 4-layer Blood pyramid: (1) `MemFs`/fake layers, (2) `pkg/verify` property & state-machine model checking, (3) `tui.TestApp` / `ui.Window.headless`, (4) `@tag("e2e")` & `@tag("network")` |
 
 ## Milestones & Implementation Phases
@@ -42,15 +42,17 @@ Specs: [ui-theme.md](./docs/design/ui-theme.md) · [testing.md](./docs/design/te
 - Implemented full TUI state machine, reducer, and modal-first key router (`state.blood`).
 - Built Editorial 2-Pane reader (`28 cols` Left Rail with tabs + stippled progress bar, wide Reader Canvas, auto-collapse `< 88 cols`), on-demand Bottom Drawer (`RUNNER OUTPUT` / `NOTES`), and `SEARCH` / `WHAT'S NEW` / `HELP` overlays using `v.text_untrusted` throughout (`view.blood`).
 - Wired live runtime entrypoint in `apps/tui/src/main.blood` with `--cache-dir` support.
-- Added 6 headless Layer 3 `tui.TestApp` tests covering layout, narrow collapse, fuzzy search, bookmark/done/note/runner flow, sync diff modal, and escape-hazard sanitization (`tui_tests.blood`).
+- Added 6 headless Layer 3 `tui.TestApp` tests (`tui_tests.blood`).
 
-### Phase 3 — Learning Companion Polish (Next)
-- Extract and run inline `.blood` snippets directly from documentation pages with transparent auto-wrap preview.
-- Add richer multiline personal note editor & navigation keyed by stable `doc_id`.
-- Extend fuzzy search across `std` and `pkg` signatures.
-- Configure WSL2 CodeLLDB debugging (`--dev --symbols`) for `vp.cli` and `vp.tui`.
+### Phase 3 — Learning Companion Polish (Completed)
+- Added `SnippetKind.Manifest`, Blood-only runnable block filtering (`is_blood_lang`, `is_runnable_blood_block`, `runnable_blood_blocks`), and `?`-aware `wrap_fragment` `fails { ... }` inference in `vp.core`.
+- Added cached `std`/`pkg`/workspace symbol signature index (`parse_map_sigs`, `build_symbol_index` -> `symbols.json`, `search_with_symbols`, `find_line_for_symbol`) across 12 curated targets (`std.*`, `fuzzy`, `md`, `vp.core`, `vp.theme`).
+- Upgraded `vp.cli` with `--noted`, `note list`, `run --preview`, runnable-only `--block N`, and `search --reindex` displaying `[symbol]` signature hits.
+- Upgraded `vp.tui` with multiline personal note editor (`Enter` newline, `Ctrl+S` save, `Ctrl+D` delete, `* unsaved` badge, tab `6` Notes filter), inline runnable block focus banner with `[`/`]` auto-scroll & `p` preview toggle, and `SYM` symbol fuzzy search jumping directly to signature lines.
+- Added WSL2 CodeLLDB debugging configuration (`.vscode/tasks.json`, `.vscode/launch.json`) building `--dev --symbols` binaries into gitignored `build/debug/`.
+- Expanded Layer 1, Layer 2 (`verify.property` for `parse_map_sigs`), and Layer 3 (`tui.TestApp`) test coverage.
 
-### Phase 4 — `vp.gui` Native Windows App
+### Phase 4 — `vp.gui` Native Windows App (Next)
 Specs: [architecture.md](./docs/design/architecture.md) · [ui-theme.md](./docs/design/ui-theme.md) · [testing.md](./docs/design/testing.md)
 - Add `ui` and `ui.app` for native Windows GPU rendering (Direct3D 12 / DirectWrite), isolating WSL2 checks from Vulkan/`wgpu-native`.
 - Build desktop Editorial 2-Pane reader sharing `vp.core` and `vp.theme` (`OpenMono`/`IBM Plex Mono` with code ligatures, sharp `0px` geometry, stippled crimson progress bar).

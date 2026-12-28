@@ -15,10 +15,14 @@ priv layer BloodCli.TuiFake: vp.core.BloodCli {
     fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.25" }
     fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview", "effects"] }
     fn guide_topic(topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
-        "# Guide: ${topic}\n\n```blood\nlet x: u64 = 1\n```\n"
+        "# Guide: ${topic}\n\n```sh\nblood check\n```\n\n```blood\nlet x: u64 = 1\n```\n\n```blood\ntest \"t2\" { assert true }\n```\n"
     }
     fn map_sigs(target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } {
-        "pub fn ${target}demo() -> u64"
+        if target == "std.sys.*" {
+            "std/sys/fs.blood:\n  pub fn std.sys.Fs.write_atomic(path: str, bytes: [u8])\n"
+        } else {
+            "std/demo.blood:\n  pub fn ${target}demo() -> u64\n"
+        }
     }
 }
 
@@ -161,5 +165,381 @@ test "tui sanitizes untrusted upstream escape hazards" {
         }
         assert rendered.contains("Safe")
         assert rendered.contains("end")
+    }
+}
+
+test "tui multiline note editor inserts newlines, saves, and filters with tab 6" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = send_key(mut s, 'n', 0)
+        let _ = send_key(mut s, 'a', 0)
+        let _ = send_key(mut s, terminal.KEY_ENTER, 0)
+        let _ = send_key(mut s, 'b', 0)
+        assert s.note_dirty
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("* unsaved")
+        assert app.contains("lines: 2")
+
+        let _ = send_key(mut s, 's', terminal.MOD_CTRL)
+        assert !s.note_dirty
+        assert (vp.core.get_note(s.state, "guide/overview") ?? "") == "a\nb"
+
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        let _ = send_key(mut s, '6', 0)
+        assert s.active_tab is .Notes
+        assert s.filtered_indices.len() == 1
+    }
+}
+
+test "tui skips non-blood blocks, cycles snippets with [ ], and toggles runner preview" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        assert s.runnable_blocks.len() == 2
+        assert s.focused_block == 0
+        let _ = send_key(mut s, ']', 0)
+        assert s.focused_block == 1
+        let _ = send_key(mut s, '[', 0)
+        assert s.focused_block == 0
+
+        let _ = send_key(mut s, 'r', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("tui-sandbox-ok")
+
+        let _ = send_key(mut s, 'p', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert s.runner_view is .Preview
+        assert app.contains("WRAPPED PREVIEW")
+        assert app.contains("let x: u64 = 1")
+    }
+}
+
+test "tui fuzzy search finds std symbol and scrolls to signature" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = send_key(mut s, '/', 0)
+        let _ = send_key(mut s, 'w', 0)
+        let _ = send_key(mut s, 'r', 0)
+        let _ = send_key(mut s, 'i', 0)
+        let _ = send_key(mut s, 't', 0)
+        let _ = send_key(mut s, 'e', 0)
+        let _ = send_key(mut s, '_', 0)
+        let _ = send_key(mut s, 'a', 0)
+        let _ = send_key(mut s, 't', 0)
+        let _ = send_key(mut s, 'o', 0)
+        let _ = send_key(mut s, 'm', 0)
+        let _ = send_key(mut s, 'i', 0)
+        let _ = send_key(mut s, 'c', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("SYM")
+        assert app.contains("write_atomic")
+
+        let _ = send_key(mut s, terminal.KEY_ENTER, 0)
+        assert (active_doc_id(s) ?? "") == "map/std.sys"
+        assert s.reader_scroll > 0
+    }
+}
+
+priv layer Git.TuiManyDiffs: vp.core.Git needs { std.sys.Fs } {
+    fn clone_sparse(_repo_url: str, dest: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {
+        std.sys.Fs.make_dir_all(std.path.join(dest, "docs"))?
+        std.sys.write_text(std.path.join(dest, "docs/intro.md"), "# Intro\n")?
+        std.sys.write_text(std.path.join(dest, "UPGRADE.md"), "# Upgrade\n- line 1\n- line 2\n- line 3\n- line 4\n- line 5\n- line 6\n- line 7\n- line 8\n- line 9\n- line 10\n")?
+    }
+    fn fetch_and_checkout(_dir: str, _ref_name: str) fails { std.sys.IoError, vp.core.ProcessFailure } {}
+    fn rev_parse_head(_dir: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "def456" }
+    fn diff_name_status(_dir: str, _prev: str, _next: str) -> Vec<vp.core.DiffEntry> fails { std.sys.IoError, vp.core.ProcessFailure } {
+        [
+            vp.core.DiffEntry { status: .Added, path: "docs/01.md", doc_id: "repo/docs/01.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/02.md", doc_id: "repo/docs/02.md" },
+            vp.core.DiffEntry { status: .Deleted, path: "docs/03.md", doc_id: "repo/docs/03.md" },
+            vp.core.DiffEntry { status: .Renamed, path: "docs/04.md", doc_id: "repo/docs/04.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/05.md", doc_id: "repo/docs/05.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/06.md", doc_id: "repo/docs/06.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/07.md", doc_id: "repo/docs/07.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/08.md", doc_id: "repo/docs/08.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/09.md", doc_id: "repo/docs/09.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/10.md", doc_id: "repo/docs/10.md" },
+            vp.core.DiffEntry { status: .Added, path: "docs/11.md", doc_id: "repo/docs/11.md" },
+            vp.core.DiffEntry { status: .Modified, path: "docs/12.md", doc_id: "repo/docs/12.md" },
+        ]
+    }
+}
+
+priv layer BloodCli.TuiDrift: vp.core.BloodCli {
+    fn version() -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "0.0.26" }
+    fn guide_list() -> Vec<str> fails { std.sys.IoError, vp.core.ProcessFailure } { ["overview"] }
+    fn guide_topic(_topic: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "# Overview\n" }
+    fn map_sigs(_target: str) -> str fails { std.sys.IoError, vp.core.ProcessFailure } { "" }
+}
+
+test "parse_tui_args validates help, cache-dir, and bogus args" {
+    assert parse_tui_args([]) is .Launch { cache_dir: "" }
+    assert parse_tui_args(["--help"]) is .ShowHelp
+    assert parse_tui_args(["-h"]) is .ShowHelp
+    assert parse_tui_args(["--cache-dir", "/tmp/vp"]) is .Launch { cache_dir: "/tmp/vp" }
+    assert parse_tui_args(["--cache-dir"]) is .BadArg { .. }
+    assert parse_tui_args(["--bogus"]) is .BadArg { .. }
+}
+
+test "draw_app syncs narrow viewport on frame 1 and keeps q quit visible" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(72, 24)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert s.viewport_cols == 72
+        assert s.viewport_rows == 24
+        assert !is_rail_shown(s)
+        assert app.contains("q quit")
+    }
+}
+
+test "tui C toggles channel and clears version drift banner" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let _ = send_key(mut s, 'S', 0)
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        provide { BloodCli.TuiDrift } {
+            s.startup = vp.core.check_startup("/vp", s.state)
+            assert s.startup is .VersionDrift { .. }
+            let _ = send_key(mut s, 'C', 0)
+            assert s.state.channel == "latest-head"
+            assert s.startup is .Ready { .. }
+        }
+    }
+}
+
+test "tui o toggles runner drawer and p preview updates live on snippet switch" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = send_key(mut s, 'o', 0)
+        assert s.drawer_open
+        assert s.drawer_tab is .Runner
+        let _ = send_key(mut s, 'o', 0)
+        assert !s.drawer_open
+
+        let _ = send_key(mut s, 'r', 0)
+        let _ = send_key(mut s, 'p', 0)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("let x: u64 = 1")
+
+        let _ = send_key(mut s, ']', 0)
+        assert s.last_run_preview.is_empty()
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        assert app.contains("test \"t2\"")
+        assert !app.contains("let x: u64 = 1")
+    }
+}
+
+test "tui handles PgDn, PgUp, g, G scrolling and Ctrl+C quit everywhere" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        assert send_key(mut s, '/', 0) is .Redraw
+        assert send_key(mut s, 'c', terminal.MOD_CTRL) is .Quit
+
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        let _ = send_key(mut s, 'n', 0)
+        assert send_key(mut s, 'c', terminal.MOD_CTRL) is .Quit
+
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        let _ = send_key(mut s, 'G', 0)
+        assert s.reader_scroll > 0
+        let _ = send_key(mut s, terminal.KEY_PAGE_UP, 0)
+        let _ = send_key(mut s, 'g', 0)
+        assert s.reader_scroll == 0
+
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        let _ = send_key(mut s, terminal.KEY_TAB, 0)
+        assert s.focus is .Rail
+        let _ = send_key(mut s, 'G', 0)
+        assert s.selected_row == s.filtered_indices.len() - 1
+        let _ = send_key(mut s, 'g', 0)
+        assert s.selected_row == 0
+    }
+}
+
+test "tui switches between diff and help modals and scrolls long diff" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = send_key(mut s, 'S', 0)
+        let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+        provide { Git.TuiManyDiffs } {
+            let _ = send_key(mut s, 'S', 0)
+            assert s.modal is .Diff
+            let _ = send_key(mut s, 'j', 0)
+            let _ = send_key(mut s, terminal.KEY_PAGE_DOWN, 0)
+            assert s.diff_scroll == 7
+            let _ = app.draw { mut v => draw_app(mut s, mut v) }
+            assert app.contains("UPGRADE.md")
+
+            let _ = send_key(mut s, '?', 0)
+            assert s.modal is .Help
+            let _ = send_key(mut s, 'W', 0)
+            assert s.modal is .Diff
+            let _ = send_key(mut s, 'W', 0)
+            assert s.modal is .None
+        }
+    }
+}
+
+test "tui renders cleanly in monochrome TestApp" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+        let s = init_app_state("/vp", 100, 30)
+        let app = tui.TestApp.new_mono<Msg>(100, 30)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        for r in 0u64..30u64 {
+            assert !terminal.has_term_hazard(app.row(r))
+        }
+        assert app.contains("VELVET PULSE")
+    }
+}
+
+@tag("e2e")
+test "e2e tui real guides and symbol search" {
+    provide { std.sys.Host, vp.core.Git.Live, vp.core.BloodCli.Live, vp.core.Sandbox.Live } {
+        let dir = std.r#test.TempDir.with_prefix("vp-tui-e2e-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let s = init_app_state(dir.path(), 120, 36)
+        let app = tui.TestApp.new<Msg>(120, 36)
+        let _ = app.draw { mut v => draw_app(mut s, mut v) }
+        for r in 0u64..36u64 {
+            assert !terminal.has_term_hazard(app.row(r))
+        }
+        assert app.contains("guide")
+        let _ = send_key(mut s, '/', 0)
+        let query = "write_text"
+        for i in 0..query.len() {
+            let _ = send_key(mut s, query.byte(i).to_u32(), 0)
+        }
+        let _ = send_key(mut s, terminal.KEY_ENTER, 0)
+        assert (active_doc_id(s) ?? "") == "map/std.sys"
+    }
+}
+
+priv fn snap_main_120x36() -> (str, str) needs { std.sys.Fs, vp.core.BloodCli } {
+    let s = init_app_state("/vp", 120, 36)
+    let app = tui.TestApp.new<Msg>(120, 36)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    (app.text(), app.ansi_str())
+}
+
+priv fn snap_narrow_pair() -> (str, str) needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    let s = init_app_state("/vp", 120, 36)
+    let app = tui.TestApp.new<Msg>(72, 24)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    let collapsed = app.text()
+    let _ = send_key(mut s, 'b', 0)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    (collapsed, app.text())
+}
+
+priv fn snap_search_symbol() -> str needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    let s = init_app_state("/vp", 120, 36)
+    let app = tui.TestApp.new<Msg>(120, 36)
+    let _ = send_key(mut s, '/', 0)
+    let q = "write_atomic"
+    for i in 0..q.len() {
+        let _ = send_key(mut s, q.byte(i).to_u32(), 0)
+    }
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    app.text()
+}
+
+priv fn snap_runner_pair() -> (str, str) needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    let s = init_app_state("/vp", 120, 36)
+    let app = tui.TestApp.new<Msg>(120, 36)
+    let _ = send_key(mut s, 'r', 0)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    let out_view = app.text()
+    let _ = send_key(mut s, 'p', 0)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    (out_view, app.text())
+}
+
+priv fn snap_notes_multiline() -> str needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    let s = init_app_state("/vp", 120, 36)
+    let app = tui.TestApp.new<Msg>(120, 36)
+    let _ = send_key(mut s, 'n', 0)
+    let line1 = "check layers"
+    for i in 0..line1.len() {
+        let _ = send_key(mut s, line1.byte(i).to_u32(), 0)
+    }
+    let _ = send_key(mut s, terminal.KEY_ENTER, 0)
+    let line2 = "second line"
+    for i in 0..line2.len() {
+        let _ = send_key(mut s, line2.byte(i).to_u32(), 0)
+    }
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    app.text()
+}
+
+priv fn snap_diff_modal_step1() -> AppState needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    let s = init_app_state("/vp", 120, 36)
+    let _ = send_key(mut s, 'S', 0)
+    let _ = send_key(mut s, terminal.KEY_ESCAPE, 0)
+    s
+}
+
+priv fn snap_diff_modal_step2(mut s: AppState) -> str needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    let app = tui.TestApp.new<Msg>(120, 36)
+    let _ = send_key(mut s, 'S', 0)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    app.text()
+}
+
+priv fn snap_help_modal() -> str needs { std.sys.Fs, std.sys.Clock, vp.core.Git, vp.core.BloodCli, vp.core.Sandbox } {
+    let s = init_app_state("/vp", 120, 36)
+    let app = tui.TestApp.new<Msg>(120, 36)
+    let _ = send_key(mut s, '?', 0)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    app.text()
+}
+
+priv fn snap_hazard_sanitized() -> str needs { std.sys.Fs, vp.core.BloodCli } {
+    let s = init_app_state("/vp", 120, 36)
+    let app = tui.TestApp.new<Msg>(120, 36)
+    let _ = app.draw { mut v => draw_app(mut s, mut v) }
+    app.text()
+}
+
+@tag("snapshot")
+test "capture tui snapshots" {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("snapshots/tui")?
+        let main_pair = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_main_120x36() }
+        std.sys.write_text("snapshots/tui/01_main_120x36.txt", main_pair.0)?
+        std.sys.write_text("snapshots/tui/01_main_120x36.ansi", main_pair.1)?
+
+        let narrow_pair = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_narrow_pair() }
+        std.sys.write_text("snapshots/tui/02_narrow_72x24_collapsed.txt", narrow_pair.0)?
+        std.sys.write_text("snapshots/tui/03_narrow_72x24_rail_open.txt", narrow_pair.1)?
+
+        let search_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_search_symbol() }
+        std.sys.write_text("snapshots/tui/04_search_symbol_modal.txt", search_txt)?
+
+        let runner_pair = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_runner_pair() }
+        std.sys.write_text("snapshots/tui/05_runner_output_drawer.txt", runner_pair.0)?
+        std.sys.write_text("snapshots/tui/06_runner_preview_drawer.txt", runner_pair.1)?
+
+        let notes_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_notes_multiline() }
+        std.sys.write_text("snapshots/tui/07_notes_multiline_drawer.txt", notes_txt)?
+
+        let diff_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } {
+            let s = snap_diff_modal_step1()
+            provide { Git.TuiManyDiffs } {
+                snap_diff_modal_step2(mut s)
+            }
+        }
+        std.sys.write_text("snapshots/tui/08_diff_modal.txt", diff_txt)?
+
+        let help_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiFake, Sandbox.TuiFake } { snap_help_modal() }
+        std.sys.write_text("snapshots/tui/09_help_modal.txt", help_txt)?
+
+        let hazard_txt = provide { std.sys.MemFs, std.sys.Clock.Test, Git.TuiFake, BloodCli.TuiHazard, Sandbox.TuiFake } { snap_hazard_sanitized() }
+        std.sys.write_text("snapshots/tui/10_hazard_sanitized.txt", hazard_txt)?
     }
 }

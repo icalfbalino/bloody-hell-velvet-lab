@@ -33,7 +33,7 @@ priv layer BloodCli.Fake: BloodCli {
         "# Guide ${topic}\n\n```blood\ntest \"demo\" { assert true }\n```\n"
     }
     fn map_sigs(target: str) -> str fails { std.sys.IoError, ProcessFailure } {
-        "pub fn ${target}demo() -> u64"
+        "std/demo.blood:\n  pub fn ${target}demo() -> u64\n"
     }
 }
 
@@ -260,4 +260,95 @@ test "build_catalog, read_document, find_entry, and fuzzy search work together" 
         assert hits.len() > 0
         assert hits[0].doc_id == "guide/effects"
     }
+}
+
+test "runnable blood block filtering skips shell and manifest blocks" {
+    let md_src = "# Setup\n\n```sh\nblood check\n```\n\n```blood\nPackage {\n    name: \"demo\"\n}\n```\n\n```\n$ curl https://example.com\n```\n\n```blood\nlet x: u64 = 1\n```\n\n```blood\ntest \"t\" { assert true }\n```\n"
+    let entry = DocEntry { id: "repo/docs/setup.md", title: "Setup", path: "docs/setup.md", category: .GettingStarted, source: .RepoMirror }
+    let doc = parse_document(entry, md_src)
+    assert doc.code_blocks.len() == 5
+    let runnable = runnable_blood_blocks(doc)
+    assert runnable.len() == 2
+    assert runnable[0].index == 0
+    assert runnable[0].kind is .Fragment
+    assert runnable[1].index == 1
+    assert runnable[1].kind is .TestSuite
+    assert !is_blood_lang("sh")
+    assert !is_blood_lang("json")
+    assert is_blood_lang("blood")
+    assert is_blood_lang("")
+}
+
+test "wrap_fragment infers fails clause when snippet uses ?" {
+    let plain_wrap = wrap_fragment("let x: u64 = 1")
+    assert plain_wrap.contains("pub fn main() -> u8 {")
+    assert !plain_wrap.contains("fails {")
+
+    let io_wrap = wrap_fragment("let txt = std.sys.Fs.read_text(\"a.txt\")?")
+    assert io_wrap.contains("fails { std.sys.IoError, std.Malformed }")
+}
+
+test "parse_map_sigs, build_symbol_index cache, and search_with_symbols" {
+    let sample = "std/text.blood:\n  pub type std.text.Ascii = u8 where self < 128\n  pub fn std.text.contains(s: str, needle: str) -> bool\n  pub const std.text.MAX: u64\n  impl std.Eq for std.text.Foo\n"
+    let parsed = parse_map_sigs(sample, "map/std.text")
+    assert parsed.len() == 3
+    assert parsed[0].name == "std.text.Ascii"
+    assert parsed[0].file == "std/text.blood"
+    assert parsed[1].name == "std.text.contains"
+    assert parsed[2].name == "std.text.MAX"
+
+    provide { std.sys.MemFs, BloodCli.Fake } {
+        let syms = build_symbol_index("/cache", false)
+        assert syms.len() > 0
+        assert std.sys.Fs.exists(symbol_cache_path("/cache"))?
+        let cached = build_symbol_index("/cache", false)
+        assert cached.len() == syms.len()
+
+        let catalog: Vec<DocEntry> = [
+            DocEntry { id: "guide/overview", title: "Guide: overview", path: "overview", category: .GettingStarted, source: .LocalGuide },
+        ]
+        let extra_syms: Vec<SymbolEntry> = [
+            SymbolEntry { doc_id: "map/std.sys", name: "std.sys.Fs.write_atomic", signature: "pub fn std.sys.Fs.write_atomic(path: str, bytes: [u8])", file: "std/sys/fs.blood" },
+        ]
+        let hits = search_with_symbols(catalog, extra_syms, "write_atomic", 5)
+        assert hits.len() > 0
+        assert hits[0].match_field == "symbol"
+        assert hits[0].doc_id == "map/std.sys"
+        assert find_line_for_symbol("# Map\n\npub fn std.sys.Fs.write_atomic()\n", "std.sys.Fs.write_atomic") == 2
+    }
+}
+
+test "has_note tracks saved and deleted notes" {
+    let st = default_state("v0.0.25")
+    assert !has_note(st, "guide/effects")
+    upsert_note(mut st, "guide/effects", "remember layers", 1)
+    assert has_note(st, "guide/effects")
+    let _ = delete_note(mut st, "guide/effects")
+    assert !has_note(st, "guide/effects")
+}
+
+test "load_state_or_default backs up corrupt json to .bak" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/corrupt")?
+        std.sys.write_text("/corrupt/state.json", "{not valid json")?
+        let loaded = load_state_or_default("/corrupt/state.json")
+        assert loaded.synced_ref.is_empty()
+        assert loaded.bookmarks.len() == 0
+        assert std.sys.Fs.exists("/corrupt/state.json.bak")?
+        let bak = std.sys.Fs.read_text("/corrupt/state.json.bak")?
+        assert bak == "{not valid json"
+    }
+}
+
+test "classify_snippet ignores commented fn main and filters untagged ascii art" {
+    let decl_with_comment = "// pub fn main() -> u8 { 0 }\npub fn helper(x: u64) -> u64 { x + 1 }\n"
+    assert classify_snippet(decl_with_comment) is .Declarations
+
+    let md_src = "# Diagrams\n\n```\n+-----+-----+\n| box | box |\n+-----+-----+\n```\n\n```\nlet n: u64 = 7\ndbg(n)\n```\n"
+    let entry = DocEntry { id: "repo/docs/diag.md", title: "Diagrams", path: "docs/diag.md", category: .Guide, source: .RepoMirror }
+    let doc = parse_document(entry, md_src)
+    assert doc.code_blocks.len() == 2
+    let runnable = runnable_blood_blocks(doc)
+    assert runnable.len() == 1
+    assert runnable[0].source.contains("dbg(n)")
 }

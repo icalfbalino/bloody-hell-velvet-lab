@@ -131,6 +131,7 @@ pub fn sync_docs(cache_dir: str, channel: SyncChannel) -> SyncReport needs { std
         []
     }
     let upgrade_excerpt = read_upgrade_excerpt(mdir, 24)
+    let _ = build_symbol_index(cache_dir, true)
     let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
     state.channel = channel_label(channel)
     state.synced_ref = target_ref.clone()
